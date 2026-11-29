@@ -4,14 +4,25 @@ vi.mock('firebase-admin/firestore', () => ({ FieldValue: { serverTimestamp: () =
 
 // Real xeroService against a FAKE Xero at the HTTP level: proves, from the requests actually
 // made, that the readiness check only ever READS from the Xero API.
-let tokenDoc; let tokenWrites;
+let tokenDoc; let tokenWrites; let leaseWrites;
+const tokenRef = {
+  async get() { return { exists: !!tokenDoc, data: () => tokenDoc }; },
+  async set(data) { tokenWrites.push(data); tokenDoc = { ...tokenDoc, ...data }; },
+  // only the shared refresh's lease bookkeeping uses update (see xeroService.getValidAccessToken)
+  async update(patch) { leaseWrites.push(patch); tokenDoc = { ...tokenDoc, ...patch }; },
+};
 const fakeDb = {
-  collection: () => ({
-    doc: () => ({
-      async get() { return { exists: !!tokenDoc, data: () => tokenDoc }; },
-      async set(data) { tokenWrites.push(data); tokenDoc = { ...tokenDoc, ...data }; },
-    }),
-  }),
+  collection: () => ({ doc: () => tokenRef }),
+  async runTransaction(fn) {
+    const ops = [];
+    const result = await fn({
+      get: (ref) => ref.get(),
+      set: (ref, data, opts) => ops.push(() => ref.set(data, opts)),
+      update: (ref, patch) => ops.push(() => ref.update(patch)),
+    });
+    for (const op of ops) await op();
+    return result;
+  },
 };
 vi.mock('../../src/app/firebase/adminApp', () => ({ adminDb: new Proxy({}, { get: (_, p) => fakeDb[p] }) }));
 
@@ -48,7 +59,7 @@ const readers = () => ({
 const officeContacts = [{ billingEntityKey: 'office:hph', billingName: LEGAL, abn: '68 677 191 726', email: 'a@hph.test', storedContactId: null }];
 
 beforeEach(() => {
-  requests = []; tokenWrites = [];
+  requests = []; tokenWrites = []; leaseWrites = [];
   tokenDoc = { access_token: 'ACCESS_OLD', refresh_token: 'REFRESH_OLD', expires_at: Date.now() + 3600_000, tenant_id: 'TENANT-1' };
   process.env.XERO_CLIENT_ID = 'cid'; process.env.XERO_CLIENT_SECRET = 'csecret';
 });
@@ -99,6 +110,9 @@ describe('readiness check on the wire (real service, fake Xero server)', () => {
     expect(requests.filter((r) => r.url.startsWith(API)).every((r) => r.method === 'GET')).toBe(true);
     // the refreshed token is stored (the one accepted side effect) and later calls use it
     expect(tokenWrites).toHaveLength(1);
+    // the shared refresh took its short lease and released it (bookkeeping on the same doc only)
+    expect(leaseWrites).toHaveLength(1);
+    expect(tokenDoc.refreshLease).toBeNull();
     expect(requests.filter((r) => r.url.startsWith(API)).every((r) => r.headers.Authorization === 'Bearer NEW_ACCESS')).toBe(true);
   });
 

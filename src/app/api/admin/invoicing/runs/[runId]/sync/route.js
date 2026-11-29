@@ -1,81 +1,32 @@
 import { NextResponse } from 'next/server';
-import { adminDb } from '../../../../../../firebase/adminApp';
-import { FieldValue } from 'firebase-admin/firestore';
-import { batchGetInvoiceStatuses, isXeroConnected } from '../../../../../services/xeroService';
 import { verifyAdmin } from '../../../../../middleware/auth';
+import { syncXeroPayments } from '../../../../../services/xeroPaymentSync';
 
 /**
- * POST /api/admin/invoicing/runs/[runId]/sync
- * Batch fetch invoice statuses from Xero and update items.
+ * POST /api/admin/invoicing/runs/[runId]/sync — the "Sync from Xero" button.
+ * Reads this run's invoices from Xero and applies the same rules as the daily 5pm sync
+ * (services/xeroPaymentSync.js): payment state, amounts paid/credited/due, and the run marked
+ * completed once every invoice is settled. Read-only towards Xero; repeat clicks are harmless.
  */
 export async function POST(request, { params }) {
+  const auth = await verifyAdmin(request);
+  if (!auth.authenticated) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const { runId } = await params;
   try {
-    const auth = await verifyAdmin(request);
-    if (!auth.authenticated) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
-    }
-
-    const { runId } = await params;
-
-    if (!(await isXeroConnected())) {
-      return NextResponse.json({ error: 'Xero is not connected' }, { status: 400 });
-    }
-
-    // Get all items with Xero invoice IDs
-    const itemsSnap = await adminDb
-      .collection('invoiceRunItems')
-      .where('runId', '==', runId)
-      .get();
-
-    const itemsWithXero = itemsSnap.docs.filter((d) => d.data().xeroInvoiceId);
-    if (itemsWithXero.length === 0) {
-      return NextResponse.json({ success: true, synced: 0, message: 'No Xero invoices to sync' });
-    }
-
-    // Batch fetch statuses from Xero
-    const xeroIds = itemsWithXero.map((d) => d.data().xeroInvoiceId);
-    const xeroInvoices = await batchGetInvoiceStatuses(xeroIds);
-
-    // Build lookup by InvoiceID
-    const statusMap = {};
-    for (const inv of xeroInvoices) {
-      statusMap[inv.InvoiceID] = inv;
-    }
-
-    // Update each item
-    let synced = 0;
-    let paidCount = 0;
-
-    for (const itemDoc of itemsWithXero) {
-      const item = itemDoc.data();
-      const xeroInvoice = statusMap[item.xeroInvoiceId];
-      if (!xeroInvoice) continue;
-
-      const updates = {
-        xeroStatus: xeroInvoice.Status,
-        lastSyncedAt: FieldValue.serverTimestamp(),
-      };
-
-      if (xeroInvoice.Status === 'PAID') {
-        updates.paidAt = xeroInvoice.FullyPaidOnDate || new Date().toISOString();
-        updates.status = 'paid';
-        paidCount++;
-      } else if (xeroInvoice.Status === 'VOIDED') {
-        updates.status = 'voided';
-      }
-
-      await itemDoc.ref.update(updates);
-      synced++;
-    }
-
+    const result = await syncXeroPayments({ runId, trigger: 'manual' });
     return NextResponse.json({
       success: true,
-      synced,
-      paidCount,
-      total: itemsWithXero.length,
+      ...result,
+      // kept for the existing button's message
+      synced: result.checked - result.notFoundInXero,
+      paidCount: (result.states.paid || 0) + (result.states.credited || 0),
+      total: result.checked,
     });
   } catch (err) {
-    console.error('Invoice run sync error:', err);
-    return NextResponse.json({ error: 'Failed to sync invoices' }, { status: 500 });
+    const status = err.kind === 'not_connected' ? 400 : 502;
+    return NextResponse.json({ error: err.message, kind: err.kind }, { status });
   }
 }

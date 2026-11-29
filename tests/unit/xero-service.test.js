@@ -66,7 +66,8 @@ describe('updateInvoiceRunItem', () => {
     const { updateInvoiceRunItem } = await import('../../src/app/api/services/xeroService.js');
     await updateInvoiceRunItem('inv1', { Status: 'VOIDED' });
     expect(fakeDb._store.invoiceRunItems.item1.status).toBe('voided');
-    expect(fakeDb._store.invoiceRunItems.item1.paidAt).toBeUndefined();
+    expect(fakeDb._store.invoiceRunItems.item1.paidAt).toBeNull(); // explicitly cleared: a voided invoice is never paid
+    expect(fakeDb._store.invoiceRunItems.item1.paymentState).toBe('voided');
   });
 
   it('for any other real status (e.g. AUTHORISED), updates xeroStatus but leaves the local status field alone', async () => {

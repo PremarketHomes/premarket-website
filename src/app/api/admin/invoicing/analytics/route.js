@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '../../../../firebase/adminApp';
 import { verifyAdmin } from '../../../middleware/auth';
+import { summarizeBilling } from '../../../services/billingDashboard';
+import { getXeroSyncStatus } from '../../../services/xeroPaymentSync';
+
+// Runs that can have real Xero invoices. Draft/approved runs have none yet; cancelled runs never will.
+const INVOICED_RUN_STATUSES = ['sent', 'partial', 'failed', 'completed'];
 
 /**
- * GET /api/admin/invoicing/analytics?months=12
- * Monthly aggregates from completed/sent runs + forecast.
+ * GET /api/admin/invoicing/analytics
+ * Dashboard figures from Xero's own invoice figures (services/billingDashboard.js): total invoiced,
+ * payments received, credits, outstanding, overdue, partially paid, voided; the runs that still
+ * have money owing; monthly totals for the chart; and the Xero sync health. Read-only.
  */
 export async function GET(request) {
   try {
@@ -13,58 +20,20 @@ export async function GET(request) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { searchParams } = new URL(request.url);
-    const months = parseInt(searchParams.get('months') || '12', 10);
-
-    // Get all completed/sent runs
-    const runsSnap = await adminDb
-      .collection('invoiceRuns')
-      .where('status', 'in', ['sent', 'approved', 'completed'])
-      .orderBy('periodStart', 'desc')
-      .limit(months)
-      .get();
-
-    const monthlyData = [];
-
-    for (const runDoc of runsSnap.docs) {
-      const run = runDoc.data();
-      const periodStart = run.periodStart?.toDate?.() || new Date(run.periodStart);
-      const monthKey = `${periodStart.getFullYear()}-${String(periodStart.getMonth() + 1).padStart(2, '0')}`;
-
-      // Get items for this run to compute paid vs outstanding
-      const itemsSnap = await adminDb
-        .collection('invoiceRunItems')
-        .where('runId', '==', runDoc.id)
-        .get();
-
-      let paidAmount = 0;
-      let outstandingAmount = 0;
-      for (const itemDoc of itemsSnap.docs) {
-        const item = itemDoc.data();
-        if (item.xeroStatus === 'PAID' || item.paidAt) {
-          paidAmount += item.totalInc || 0;
-        } else {
-          outstandingAmount += item.totalInc || 0;
-        }
-      }
-
-      monthlyData.push({
-        month: monthKey,
-        totalProperties: run.totalProperties || 0,
-        totalAmount: run.totalAmountInc || 0,
-        agencyCount: run.totalAgencies || 0,
-        paidAmount: Math.round(paidAmount * 100) / 100,
-        outstandingAmount: Math.round(outstandingAmount * 100) / 100,
-      });
+    const runs = [];
+    for (const status of INVOICED_RUN_STATUSES) {
+      const snap = await adminDb.collection('invoiceRuns').where('status', '==', status).get();
+      runs.push(...snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }
+    const items = [];
+    for (const run of runs) {
+      const snap = await adminDb.collection('invoiceRunItems').where('runId', '==', run.id).get();
+      items.push(...snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     }
 
-    // Sort chronologically
-    monthlyData.sort((a, b) => a.month.localeCompare(b.month));
-
-    // Forecast: simple linear projection from last 3-6 data points
-    const forecast = computeForecast(monthlyData);
-
-    return NextResponse.json({ monthlyData, forecast });
+    const { totals, monthlyData, unsettledRuns } = summarizeBilling({ runs, items });
+    const sync = await getXeroSyncStatus();
+    return NextResponse.json({ totals, monthlyData, unsettledRuns, sync, forecast: computeForecast(monthlyData) });
   } catch (err) {
     console.error('Invoicing analytics GET error:', err);
     return NextResponse.json({ error: 'Failed to fetch analytics' }, { status: 500 });

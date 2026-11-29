@@ -6,6 +6,7 @@ import { withChargeDetails } from '../../../../services/chargeDetails';
 import { releaseCharges } from '../../../../services/billingService';
 import { sendInvoice, getInvoiceById, deleteDraftInvoice } from '../../../../services/xeroService';
 import { checkInvoiceDelivery } from '../../../../services/invoiceDelivery';
+import { chargeDisplayStatus, itemFinancials } from '../../../../services/xeroInvoiceState';
 
 const EMAIL_CLAIM_MS = 2 * 60 * 1000; // a retry in progress blocks another for up to 2 minutes
 
@@ -117,9 +118,20 @@ export async function GET(request, { params }) {
 
     // Each property's full address, selling agent, submission date and charge
     // status come from its live records (display only; nothing is written).
+    // The payment side is DERIVED from the invoice's Xero state (never stored on the charge):
+    // an 'invoiced' charge shows as paid / part-paid / credited / voided when its invoice is.
     const items = await Promise.all(itemsSnap.docs.map(async (doc) => {
       const item = { id: doc.id, ...doc.data() };
-      return { ...item, properties: await withChargeDetails(item.properties || [], 'address', { withChargeStatus: true }) };
+      const financials = item.xeroInvoiceId ? itemFinancials(item) : null;
+      const properties = await withChargeDetails(item.properties || [], 'address', { withChargeStatus: true });
+      return {
+        ...item,
+        financials,
+        properties: properties.map((p) => ({
+          ...p,
+          chargeDisplayStatus: chargeDisplayStatus(p.chargeStatus, financials?.paymentState),
+        })),
+      };
     }));
 
     return NextResponse.json({

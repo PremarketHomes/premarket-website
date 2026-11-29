@@ -1,15 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import crypto from 'crypto';
+import { createFakeFirestore } from './helpers/fakeFirestore';
 
 vi.mock('firebase-admin/firestore', () => ({
   FieldValue: { serverTimestamp: () => 'TIMESTAMP' },
 }));
 
+// The webhook now runs the SHARED payment sync (services/xeroPaymentSync.js) with the real rules;
+// only the Xero HTTP layer is faked here.
 const mockBatchGetInvoiceStatuses = vi.fn();
-const mockUpdateInvoiceRunItem = vi.fn();
 vi.mock('../../src/app/api/services/xeroService.js', () => ({
   batchGetInvoiceStatuses: (...args) => mockBatchGetInvoiceStatuses(...args),
-  updateInvoiceRunItem: (...args) => mockUpdateInvoiceRunItem(...args),
+  isXeroConnected: async () => true,
+  checkXeroConnection: async () => ({ ok: true, tenantConnected: true }),
+}));
+
+let fakeDb;
+vi.mock('../../src/app/firebase/adminApp', () => ({
+  adminDb: new Proxy({}, { get: (_, prop) => fakeDb[prop] }),
 }));
 
 const SECRET = 'test-webhook-secret';
@@ -32,6 +40,10 @@ describe('POST /api/webhooks/xero', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.XERO_WEBHOOK_KEY = SECRET;
+    fakeDb = createFakeFirestore({
+      invoiceRuns: { run1: { status: 'sent' } },
+      invoiceRunItems: { item1: { runId: 'run1', status: 'sent', xeroInvoiceId: 'inv1', totalInc: 600 } },
+    });
   });
 
   afterEach(() => {
@@ -69,9 +81,8 @@ describe('POST /api/webhooks/xero', () => {
 
   it('never fabricates PAID — fetches the real status from Xero and only writes what it actually says', async () => {
     mockBatchGetInvoiceStatuses.mockResolvedValue([
-      { InvoiceID: 'inv1', Status: 'AUTHORISED' },
+      { InvoiceID: 'inv1', Status: 'AUTHORISED', Total: 600, AmountPaid: 0, AmountCredited: 0, AmountDue: 600 },
     ]);
-    mockUpdateInvoiceRunItem.mockResolvedValue('item1');
 
     const { POST } = await import('../../src/app/api/webhooks/xero/route.js');
     const res = await POST(signedRequest({ events: [{ resourceId: 'inv1', eventType: 'UPDATE' }] }));
@@ -79,29 +90,35 @@ describe('POST /api/webhooks/xero', () => {
 
     expect(res.status).toBe(200);
     expect(mockBatchGetInvoiceStatuses).toHaveBeenCalledWith(['inv1']);
-    // Passed the REAL invoice object through, not a fabricated {Status: 'PAID'}.
-    expect(mockUpdateInvoiceRunItem).toHaveBeenCalledWith('inv1', { InvoiceID: 'inv1', Status: 'AUTHORISED' });
+    const item = fakeDb._get('invoiceRunItems/item1');
+    expect(item.xeroStatus).toBe('AUTHORISED');
+    expect(item.paymentState).toBe('unpaid');
+    expect(item.status).toBe('sent'); // never assumed paid
+    expect(fakeDb._get('invoiceRuns/run1').status).toBe('sent');
     expect(data.updated).toBe(1);
   });
 
-  it('updates correctly when Xero genuinely reports PAID', async () => {
+  it('updates correctly when Xero genuinely reports PAID (and completes the settled run)', async () => {
     mockBatchGetInvoiceStatuses.mockResolvedValue([
-      { InvoiceID: 'inv1', Status: 'PAID', FullyPaidOnDate: '2026-10-01' },
+      { InvoiceID: 'inv1', Status: 'PAID', Total: 600, AmountPaid: 600, AmountCredited: 0, AmountDue: 0, FullyPaidOnDate: '/Date(1764460800000+0000)/' },
     ]);
-    mockUpdateInvoiceRunItem.mockResolvedValue('item1');
 
     const { POST } = await import('../../src/app/api/webhooks/xero/route.js');
     const res = await POST(signedRequest({ events: [{ resourceId: 'inv1' }] }));
     expect(res.status).toBe(200);
-    expect(mockUpdateInvoiceRunItem).toHaveBeenCalledWith('inv1', { InvoiceID: 'inv1', Status: 'PAID', FullyPaidOnDate: '2026-10-01' });
+    const item = fakeDb._get('invoiceRunItems/item1');
+    expect(item.status).toBe('paid');
+    expect(item.paymentState).toBe('paid');
+    expect(item.paidAt).toBe('2025-11-30');
+    expect(fakeDb._get('invoiceRuns/run1').status).toBe('completed');
   });
 
   it('deduplicates multiple events for the same invoice into a single Xero lookup', async () => {
-    mockBatchGetInvoiceStatuses.mockResolvedValue([{ InvoiceID: 'inv1', Status: 'AUTHORISED' }]);
-    mockUpdateInvoiceRunItem.mockResolvedValue('item1');
+    mockBatchGetInvoiceStatuses.mockResolvedValue([{ InvoiceID: 'inv1', Status: 'AUTHORISED', AmountDue: 600 }]);
 
     const { POST } = await import('../../src/app/api/webhooks/xero/route.js');
     await POST(signedRequest({ events: [{ resourceId: 'inv1' }, { resourceId: 'inv1' }] }));
+    expect(mockBatchGetInvoiceStatuses).toHaveBeenCalledTimes(1);
     expect(mockBatchGetInvoiceStatuses).toHaveBeenCalledWith(['inv1']);
   });
 
@@ -110,6 +127,7 @@ describe('POST /api/webhooks/xero', () => {
     const { POST } = await import('../../src/app/api/webhooks/xero/route.js');
     const res = await POST(signedRequest({ events: [{ resourceId: 'inv1' }] }));
     expect(res.status).toBe(500);
+    expect(fakeDb._get('invoiceRunItems/item1').status).toBe('sent'); // nothing changed
   });
 
   it('handles an empty events array with no resourceIds gracefully (no Xero call)', async () => {

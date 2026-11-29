@@ -1,6 +1,7 @@
 import { adminDb } from '../../firebase/adminApp';
 import { FieldValue } from 'firebase-admin/firestore';
 import { ZERO_GST_TAX_TYPE } from './xeroTaxTypes';
+import { buildItemPaymentUpdate } from './xeroInvoiceState';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // XERO API: Token management
@@ -25,29 +26,141 @@ export async function saveXeroTokens(tokens) {
   }, { merge: true });
 }
 
-export async function refreshXeroTokens() {
-  const tokens = await getXeroTokens();
-  if (!tokens?.refresh_token) throw new Error('No Xero refresh token available');
+// ── One shared, serialised token refresh ──────────────────────────────────────
+// Xero ROTATES the refresh token on every refresh: the old one stops working once used. Two
+// refreshes running at the same time (the 5pm sync, an admin's Sync click and a send, or two
+// serverless instances) would each spend the same refresh token, and the loser's failure can
+// leave Premarket disconnected. So every refresh in the app goes through getValidAccessToken():
+//   - inside one instance, concurrent callers share ONE in-flight refresh (inflightRefresh);
+//   - across instances, a short lease on settings/xeroTokens (claimed in a transaction) lets only
+//     one refresh call reach Xero; everyone else waits for the new token and uses it.
+// A 401 on a token that another request has already replaced reuses the replacement rather than
+// refreshing again. Tokens never appear in errors, logs or return values shown to users.
+const REFRESH_LEASE_MS = 20000;
+const REFRESH_WAIT_MS = 15000;
+const REFRESH_POLL_MS = 250;
+const REFRESH_TIMEOUT_MS = 10000;
+const tokensRef = () => adminDb.collection('settings').doc('xeroTokens');
+const tokenIsFresh = (t) => !!(t?.access_token && t.expires_at && Date.now() < t.expires_at - 60000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let inflightRefresh = null;
 
-  const res = await fetch(XERO_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: tokens.refresh_token,
-      client_id: process.env.XERO_CLIENT_ID,
-      client_secret: process.env.XERO_CLIENT_SECRET,
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Xero token refresh failed: ${err}`);
+async function requestTokenRefresh(refreshToken) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : null;
+  try {
+    const res = await fetch(XERO_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: process.env.XERO_CLIENT_ID,
+        client_secret: process.env.XERO_CLIENT_SECRET,
+      }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) {
+      // Xero answers e.g. {"error":"invalid_grant"}: report only that code, never the request.
+      let code = '';
+      try { code = (await res.json())?.error || ''; } catch { /* no body */ }
+      const err = new Error(`Xero token refresh failed (${res.status}${code ? `: ${code}` : ''})`);
+      err.xeroAuthFailure = true;
+      throw err;
+    }
+    return res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
   }
+}
 
-  const newTokens = await res.json();
-  await saveXeroTokens({ ...newTokens, tenant_id: tokens.tenant_id });
-  return newTokens;
+async function releaseRefreshLease(leaseId) {
+  try {
+    await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(tokensRef());
+      if (snap.exists && snap.data()?.refreshLease?.id === leaseId) tx.update(tokensRef(), { refreshLease: null });
+    });
+  } catch (err) {
+    console.error('Could not release the Xero refresh lease (it expires on its own):', err?.message);
+  }
+}
+
+async function waitForOtherRefresh(staleAccessToken, attempt) {
+  const deadline = Date.now() + REFRESH_WAIT_MS;
+  while (Date.now() < deadline) {
+    await sleep(REFRESH_POLL_MS);
+    const t = await getXeroTokens();
+    if (!t?.refresh_token) throw new Error('Xero not connected');
+    if (t.access_token !== staleAccessToken && tokenIsFresh(t)) return t;
+    // The other refresh gave up (its lease is gone) without producing a token: try once ourselves.
+    if (!t.refreshLease || t.refreshLease.until <= Date.now()) {
+      if (attempt < 1) return refreshUnderLease(staleAccessToken, true, attempt + 1);
+      break;
+    }
+  }
+  throw new Error('Xero token refresh is already in progress elsewhere; try again shortly');
+}
+
+async function refreshUnderLease(staleAccessToken, force, attempt = 0) {
+  const leaseId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const claim = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(tokensRef());
+    const t = snap.exists ? snap.data() : null;
+    if (!t?.refresh_token) return { notConnected: true };
+    // Someone refreshed since this caller looked: use theirs.
+    if (tokenIsFresh(t) && (!force || t.access_token !== staleAccessToken)) return { tokens: t };
+    if (t.refreshLease && t.refreshLease.until > Date.now()) return { busy: true };
+    tx.update(tokensRef(), { refreshLease: { id: leaseId, until: Date.now() + REFRESH_LEASE_MS } });
+    return { claimed: true, tokens: t };
+  });
+  if (claim.notConnected) throw new Error('Xero not connected');
+  if (claim.busy) return waitForOtherRefresh(staleAccessToken, attempt);
+  if (!claim.claimed) return claim.tokens;
+
+  // This caller holds the lease: exactly one refresh request goes to Xero.
+  let fresh;
+  try {
+    fresh = await requestTokenRefresh(claim.tokens.refresh_token);
+  } catch (err) {
+    await releaseRefreshLease(leaseId);
+    throw err;
+  }
+  const saved = {
+    access_token: fresh.access_token,
+    refresh_token: fresh.refresh_token,
+    expires_at: Date.now() + (fresh.expires_in || 1800) * 1000,
+    tenant_id: claim.tokens.tenant_id || null,
+  };
+  // The rotated refresh token MUST be stored even if this lease ran long: the old one is spent.
+  await adminDb.runTransaction(async (tx) => {
+    await tx.get(tokensRef());
+    tx.set(tokensRef(), { ...saved, refreshLease: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  });
+  return { ...claim.tokens, ...saved, refreshLease: null };
+}
+
+/**
+ * A usable access token (plus tenant) for a Xero API call, refreshing only when needed and only
+ * once at a time (see above). Every Xero request in the app gets its token here.
+ *   forceRefresh + staleAccessToken: after a 401 on `staleAccessToken`. If another request has
+ *   already replaced it, the replacement is returned without refreshing again.
+ */
+export async function getValidAccessToken({ forceRefresh = false, staleAccessToken = null } = {}) {
+  const tokens = await getXeroTokens();
+  if (!tokens?.access_token) throw new Error('Xero not connected');
+  if (!forceRefresh && tokenIsFresh(tokens)) return tokens;
+  if (forceRefresh && staleAccessToken && tokens.access_token !== staleAccessToken && tokenIsFresh(tokens)) return tokens;
+  if (!tokens.refresh_token) throw new Error('No Xero refresh token available');
+  if (!inflightRefresh) {
+    inflightRefresh = refreshUnderLease(staleAccessToken || tokens.access_token, forceRefresh)
+      .finally(() => { inflightRefresh = null; });
+  }
+  return inflightRefresh;
+}
+
+/** Kept for existing callers: a forced refresh through the same serialised mechanism. */
+export async function refreshXeroTokens() {
+  return getValidAccessToken({ forceRefresh: true });
 }
 
 export async function isXeroConnected() {
@@ -115,14 +228,8 @@ export async function disconnectXero() {
 // `responseType` 'buffer' returns the raw bytes (a Node Buffer) instead of parsed JSON —
 // used only for an invoice PDF (getInvoicePdf, with an Accept: application/pdf header).
 export async function makeXeroRequest(method, path, body = null, retry = true, extraHeaders = {}, responseType = 'json') {
-  let tokens = await getXeroTokens();
-  if (!tokens?.access_token) throw new Error('Xero not connected');
-
-  // Auto-refresh if expired
-  if (tokens.expires_at && Date.now() > tokens.expires_at - 60000) {
-    const refreshed = await refreshXeroTokens();
-    tokens = { ...tokens, access_token: refreshed.access_token };
-  }
+  // The one shared, serialised refresh (getValidAccessToken) — never a refresh of its own.
+  const tokens = await getValidAccessToken();
 
   const url = path.startsWith('http') ? path : `${XERO_API_BASE}${path}`;
   const headers = {
@@ -150,7 +257,8 @@ export async function makeXeroRequest(method, path, body = null, retry = true, e
   // idempotency key survives this retry too, rather than the retried
   // request silently losing its dedup protection.
   if (res.status === 401 && retry) {
-    await refreshXeroTokens();
+    // If another request already replaced this token, that replacement is used (no second refresh).
+    await getValidAccessToken({ forceRefresh: true, staleAccessToken: tokens.access_token });
     return makeXeroRequest(method, path, body, false, extraHeaders, responseType);
   }
 
@@ -438,13 +546,34 @@ export async function getInvoiceStatus(invoiceId) {
   return result.Invoices?.[0] || null;
 }
 
+// Read-only: GET /Invoices?IDs=... (comma-separated), in chunks so the URL stays well within limits.
+// Each invoice includes Xero's own Status, Total, AmountPaid, AmountCredited, AmountDue, DueDate
+// and FullyPaidOnDate (see xeroInvoiceState.js for how those are interpreted).
+const INVOICE_ID_CHUNK = 40;
 export async function batchGetInvoiceStatuses(invoiceIds) {
-  if (!invoiceIds.length) return [];
+  const unique = [...new Set((invoiceIds || []).filter(Boolean))];
+  if (!unique.length) return [];
+  const out = [];
+  for (let i = 0; i < unique.length; i += INVOICE_ID_CHUNK) {
+    const ids = unique.slice(i, i + INVOICE_ID_CHUNK).map(encodeURIComponent).join(',');
+    const result = await makeXeroRequest('GET', `/Invoices?IDs=${ids}`);
+    out.push(...(result?.Invoices || []));
+  }
+  return out;
+}
 
-  // Xero supports comma-separated IDs
-  const ids = invoiceIds.join(',');
-  const result = await makeXeroRequest('GET', `/Invoices?IDs=${ids}`);
-  return result.Invoices || [];
+/**
+ * A lightweight, supported, READ-ONLY connection check: GET https://api.xero.com/connections
+ * (needs no extra scope; the same call the OAuth callback and Disconnect already use). It goes
+ * through the shared token mechanism, so on a quiet day it also performs the normal token refresh
+ * that keeps Xero's 60-day refresh-token window from lapsing. Returns { ok, tenantConnected }.
+ */
+export async function checkXeroConnection() {
+  const tokens = await getXeroTokens();
+  const connections = await makeXeroRequest('GET', XERO_CONNECTIONS_URL);
+  const list = Array.isArray(connections) ? connections : [];
+  const tenantConnected = tokens?.tenant_id ? list.some((c) => c.tenantId === tokens.tenant_id) : list.length > 0;
+  return { ok: tenantConnected, tenantConnected, connectionCount: list.length };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -460,23 +589,10 @@ export async function updateInvoiceRunItem(xeroInvoiceId, statusData) {
 
   if (snap.empty) return null;
 
-  const docRef = snap.docs[0].ref;
-  const status = statusData.Status || statusData.status;
-  const updates = {
-    xeroStatus: status,
-    lastSyncedAt: FieldValue.serverTimestamp(),
-  };
-
-  // Mirrors the exact same status handling as the manual "Sync" action
-  // (runs/[runId]/sync/route.js) — the webhook and the manual sync must
-  // never disagree about what a given Xero status means locally.
-  if (status === 'PAID' || statusData.FullyPaidOnDate) {
-    updates.paidAt = statusData.FullyPaidOnDate || new Date().toISOString();
-    updates.status = 'paid';
-  } else if (status === 'VOIDED') {
-    updates.status = 'voided';
-  }
-
-  await docRef.update(updates);
-  return snap.docs[0].id;
+  // The exact same rules as the daily sync, the "Sync from Xero" button and the webhook
+  // (xeroInvoiceState.buildItemPaymentUpdate), so they can never disagree.
+  const doc = snap.docs[0];
+  const statusData2 = { ...statusData, Status: statusData.Status || statusData.status };
+  await doc.ref.update({ ...buildItemPaymentUpdate(doc.data() || {}, statusData2), lastSyncedAt: FieldValue.serverTimestamp() });
+  return doc.id;
 }
