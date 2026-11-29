@@ -63,7 +63,14 @@ async function seed() {
 }
 
 describe.skipIf(!ON)('HPHNOVEMBER — one free campaign per assigned HPH selling agent (Firestore emulator)', () => {
-  beforeEach(async () => { await clear(); await seed(); emails.length = 0; });
+  // The promotion ended 30 Nov 2026 00:00 Queensland time. These tests check the redemption rules themselves, so they run
+  // with the clock fixed inside the promotion (only Date is faked; the EXPIRY test moves it across the deadline itself).
+  // Without this, every test after the deadline only sees "expired" and stops checking the rules.
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.parse('2026-11-20T10:00:00+10:00')));
+    await clear(); await seed(); emails.length = 0;
+  });
   afterEach(() => { vi.useRealTimers(); });
 
   it('BSO Hannah: free for Phil, Dave and Trevor; each redemption is the SELLING AGENT\'s, recorded atomically with an excluded charge', async () => {
