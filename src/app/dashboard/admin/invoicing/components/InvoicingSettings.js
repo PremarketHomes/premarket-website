@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Save, Plug, Unplug, Loader2, AlertTriangle, PlayCircle, CheckCircle2 } from 'lucide-react';
 import { authFetch } from '../../../../utils/authFetch';
 import XeroReadinessPanel from './XeroReadinessPanel';
+import FounderNotificationsPanel from './FounderNotificationsPanel';
 
 // Firestore can hand this back as a real Timestamp, a serialized
 // {_seconds}, or a plain Date — same multi-shape handling used
@@ -346,6 +347,9 @@ export default function InvoicingSettings({ user, xeroConnected, xeroError, onXe
           placeholder="user_id_1, user_id_2"
         />
       </div>
+
+      {/* Founder campaign notifications (super-admin only) */}
+      <FounderNotificationsPanel />
 
       {/* Daily Market Report Recipients */}
       <div className="bg-white rounded-xl border border-slate-200 p-6">

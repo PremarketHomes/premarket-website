@@ -4,6 +4,20 @@ const clone = (v) => (v instanceof Date ? new Date(v.getTime()) : Array.isArray(
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const autoId = () => Array.from({ length: 20 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join('');
 
+// where() support: '==' (exact, as before) and range comparisons ('>=', '>', '<=', '<') on numbers, strings and
+// Dates / Timestamp-likes (compared by milliseconds). A field that is missing never matches a range, as in Firestore.
+const comparable = (x) => (x instanceof Date ? x.getTime() : x && typeof x.toMillis === 'function' ? x.toMillis() : x);
+function matches(actual, op, expected) {
+  if (op === '==') return actual === expected;
+  const a = comparable(actual); const b = comparable(expected);
+  if (a === undefined || a === null || typeof a !== typeof b) return false;
+  if (op === '>=') return a >= b;
+  if (op === '>') return a > b;
+  if (op === '<=') return a <= b;
+  if (op === '<') return a < b;
+  return false;
+}
+
 export function createFakeFirestore(seed = {}) {
   const store = new Map(); // "coll/id" -> data
   for (const [coll, docs] of Object.entries(seed)) for (const [id, data] of Object.entries(docs)) store.set(`${coll}/${id}`, clone(data));
@@ -33,7 +47,7 @@ export function createFakeFirestore(seed = {}) {
       const docs = [...store.keys()]
         .filter((k) => k.startsWith(`${coll}/`) && k.split('/').length === 2)
         .map((k) => docRef(coll, k.split('/')[1]))
-        .filter((ref) => filters.every(([f, op, v]) => op === '==' && store.get(ref.path)?.[f] === v))
+        .filter((ref) => filters.every(([f, op, v]) => matches(store.get(ref.path)?.[f], op, v)))
         .map(snap);
       return { docs, size: docs.length, empty: docs.length === 0 };
     },

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminDb } from '../../../firebase/adminApp';
 import { verifyAuth } from '../../middleware/auth';
 import { createOwnPromoProperty } from '../../services/promoCampaignService';
+import { scheduleFounderNotification } from '../../services/founderNotificationService';
 
 /**
  * POST /api/properties/promo-create
@@ -20,6 +21,7 @@ export async function POST(request) {
       uid: auth.uid, requestId: body.requestId, input: body.property, acceptTerms: body.acceptTerms,
       agentId: body.agentId ?? null, pendingPhotos: body.pendingPhotos, promoCode: body.promoCode,
     });
+    scheduleFounderNotification(result.propertyId, 'promo-create'); // after the response; idempotent
     return NextResponse.json({ success: true, ...result }, { status: result.duplicate ? 200 : 201 });
   } catch (err) {
     if (!err.status) console.error('Promo campaign create error:', err);

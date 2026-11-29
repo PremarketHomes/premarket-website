@@ -3,6 +3,7 @@ import { adminDb } from '../../../firebase/adminApp';
 import { verifyAuth } from '../../middleware/auth';
 import { createManagedProperty } from '../../services/managedCampaignService';
 import { managedCampaignsEnabled } from '../../services/environmentGuard';
+import { scheduleFounderNotification } from '../../services/founderNotificationService';
 
 /**
  * POST /api/properties/managed
@@ -25,6 +26,7 @@ export async function POST(request) {
       testCampaign: body.testCampaign ?? null, // honoured only for the allowlisted creator (checked in the service)
       promoCode: typeof body.promoCode === 'string' ? body.promoCode : null, // redeemed for the selling agent; validated in the service
     });
+    if (!result.testCampaign) scheduleFounderNotification(result.propertyId, 'managed'); // after the response; idempotent
     return NextResponse.json({ success: true, ...result }, { status: result.duplicate ? 200 : 201 });
   } catch (err) {
     if (!err.status) console.error('Managed campaign create error:', err);

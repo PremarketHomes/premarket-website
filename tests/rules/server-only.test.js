@@ -52,6 +52,9 @@ const SERVER_ONLY_COLLECTIONS = [
   'openHomeOpinions',      // Open Home pilot: anonymous amounts per session, no identity (server only)
   'openHomeOpinionGuards', // Open Home pilot: duplicate-prevention hashes (server only)
   'openHomeActive',        // Open Home pilot: campaign -> its running open home (server only)
+  'adminConfig',           // founder notification settings incl. recipient addresses (super-admin route only)
+  'founderNotifications',  // one record per notified campaign (server only)
+  'emailLog',              // durable per-email send claims, incl. founder notifications (server only)
 ];
 
 describe.each(
