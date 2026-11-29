@@ -55,6 +55,7 @@ describe.each([
 describe.each([
   { name: 'xeroTokens', id: 'xeroTokens' },
   { name: 'invoicing', id: 'invoicing' },
+  { name: 'xeroSyncStatus', id: 'xeroSyncStatus' }, // Xero sync health: read only via the super-admin analytics route
 ])('settings/$name (denylisted — no public read, despite settings being public-read generally)', ({ id }) => {
   it('denies unauthenticated read', async () => {
     await seedDoc(`settings/${id}`, { secret: 'test' });

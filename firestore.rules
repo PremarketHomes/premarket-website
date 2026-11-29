@@ -618,7 +618,9 @@ service cloud.firestore {
     // access from these two specific IDs, nothing else changes.
     // ═══════════════════════════════════════════════════════════
     match /settings/{settingId} {
-      allow read: if settingId != 'xeroTokens' && settingId != 'invoicing';
+      // xeroSyncStatus (Xero sync health for the admin dashboard) is server-only: it is read only through the
+      // super-admin analytics route, never by the client SDK.
+      allow read: if settingId != 'xeroTokens' && settingId != 'invoicing' && settingId != 'xeroSyncStatus';
       allow write: if false;
     }
 
