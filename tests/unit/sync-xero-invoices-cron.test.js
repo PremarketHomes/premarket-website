@@ -1,35 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createFakeFirestore } from './helpers/fakeFirestore';
 
 vi.mock('firebase-admin/firestore', () => ({
   FieldValue: { serverTimestamp: () => 'TIMESTAMP' },
 }));
 
+// The route runs the REAL shared sync (services/xeroPaymentSync.js); only Xero itself is faked.
 const mockIsXeroConnected = vi.fn();
 const mockBatchGetInvoiceStatuses = vi.fn();
+const mockCheckXeroConnection = vi.fn();
 vi.mock('../../src/app/api/services/xeroService', () => ({
   isXeroConnected: (...args) => mockIsXeroConnected(...args),
   batchGetInvoiceStatuses: (...args) => mockBatchGetInvoiceStatuses(...args),
+  checkXeroConnection: (...args) => mockCheckXeroConnection(...args),
 }));
-
-function makeFakeDb() {
-  const store = {};
-  function col(name) {
-    store[name] = store[name] || {};
-    return {
-      where(field, op, value) {
-        const all = Object.entries(store[name]).map(([id, data]) => ({
-          id,
-          data: () => data,
-          _raw: data,
-          ref: { update: async (patch) => { store[name][id] = { ...(store[name][id] || {}), ...patch }; } },
-        }));
-        const filtered = all.filter((d) => (op === '==' ? d._raw[field] === value : true));
-        return { get: async () => ({ docs: filtered, empty: filtered.length === 0, size: filtered.length }) };
-      },
-    };
-  }
-  return { collection: col, _store: store, _seed: (name, id, data) => { store[name] = store[name] || {}; store[name][id] = data; } };
-}
 
 let fakeDb;
 vi.mock('../../src/app/firebase/adminApp', () => ({
@@ -42,12 +26,18 @@ function makeGetRequest(authHeader) {
   return new Request('http://localhost/test', { method: 'GET', headers });
 }
 
-describe('GET /api/cron/sync-xero-invoices', () => {
+const daysAgo = (n) => new Date(Date.now() + 10 * 3600e3 - n * 86400e3).toISOString().slice(0, 10); // Brisbane calendar
+const PAID = (id, total = 600) => ({ InvoiceID: id, Status: 'PAID', Total: total, AmountPaid: total, AmountCredited: 0, AmountDue: 0, FullyPaidOnDate: '2026-11-30T00:00:00' });
+const UNPAID = (id, total = 600) => ({ InvoiceID: id, Status: 'AUTHORISED', Total: total, AmountPaid: 0, AmountCredited: 0, AmountDue: total, DueDateString: '2026-12-07T00:00:00' });
+
+describe('GET /api/cron/sync-xero-invoices (daily 5pm Brisbane)', () => {
   const originalSecret = process.env.CRON_SECRET;
   beforeEach(() => {
-    fakeDb = makeFakeDb();
+    fakeDb = createFakeFirestore();
     vi.clearAllMocks();
     process.env.CRON_SECRET = 'test-secret';
+    mockIsXeroConnected.mockResolvedValue(true);
+    mockCheckXeroConnection.mockResolvedValue({ ok: true, tenantConnected: true, connectionCount: 1 });
   });
   afterEach(() => { process.env.CRON_SECRET = originalSecret; });
 
@@ -55,9 +45,10 @@ describe('GET /api/cron/sync-xero-invoices', () => {
     const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
     const res = await GET(makeGetRequest('Bearer wrong'));
     expect(res.status).toBe(401);
+    expect(mockBatchGetInvoiceStatuses).not.toHaveBeenCalled();
   });
 
-  it('skips when Xero is not connected, rather than erroring', async () => {
+  it('when Xero is not connected: skips, calls nothing, and records the problem for the dashboard', async () => {
     mockIsXeroConnected.mockResolvedValue(false);
     const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
     const res = await GET(makeGetRequest('Bearer test-secret'));
@@ -65,59 +56,100 @@ describe('GET /api/cron/sync-xero-invoices', () => {
     expect(res.status).toBe(200);
     expect(data.skipped).toBe(true);
     expect(mockBatchGetInvoiceStatuses).not.toHaveBeenCalled();
+    const status = fakeDb._get('settings/xeroSyncStatus');
+    expect(status.connection).toBe('disconnected');
+    expect(status.lastError.kind).toBe('not_connected');
+    expect(status.lastSuccessAt).toBeUndefined();
   });
 
-  it('updates every outstanding sent invoice to its real Xero status — PAID, VOIDED, and otherwise', async () => {
-    mockIsXeroConnected.mockResolvedValue(true);
-    fakeDb._seed('invoiceRunItems', 'item1', { status: 'sent', xeroInvoiceId: 'inv1' });
-    fakeDb._seed('invoiceRunItems', 'item2', { status: 'sent', xeroInvoiceId: 'inv2' });
-    fakeDb._seed('invoiceRunItems', 'item3', { status: 'sent', xeroInvoiceId: 'inv3' });
-    mockBatchGetInvoiceStatuses.mockResolvedValue([
-      { InvoiceID: 'inv1', Status: 'PAID', FullyPaidOnDate: '2026-10-01' },
-      { InvoiceID: 'inv2', Status: 'VOIDED' },
-      { InvoiceID: 'inv3', Status: 'AUTHORISED' },
-    ]);
+  it('syncs every invoice that could still change — including email-failed and just-created ones — and skips voided', async () => {
+    fakeDb = createFakeFirestore({
+      invoiceRuns: { run1: { status: 'sent' }, run2: { status: 'partial' } },
+      invoiceRunItems: {
+        sent: { runId: 'run1', status: 'sent', xeroInvoiceId: 'inv-sent', totalInc: 600 },
+        emailFailed: { runId: 'run2', status: 'email_failed', xeroInvoiceId: 'inv-emailfailed', totalInc: 200 },
+        created: { runId: 'run2', status: 'invoice_created', xeroInvoiceId: 'inv-created', totalInc: 200 },
+        voided: { runId: 'run2', status: 'voided', xeroInvoiceId: 'inv-voided', totalInc: 200 },
+        neverSent: { runId: 'run2', status: 'pending' },
+      },
+    });
+    mockBatchGetInvoiceStatuses.mockResolvedValue([PAID('inv-sent'), PAID('inv-emailfailed', 200), UNPAID('inv-created', 200)]);
 
     const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
     const res = await GET(makeGetRequest('Bearer test-secret'));
     const data = await res.json();
 
     expect(res.status).toBe(200);
-    expect(data.synced).toBe(3);
-    expect(data.paidCount).toBe(1);
-    expect(fakeDb._store.invoiceRunItems.item1.status).toBe('paid');
-    expect(fakeDb._store.invoiceRunItems.item1.paidAt).toBe('2026-10-01');
-    expect(fakeDb._store.invoiceRunItems.item2.status).toBe('voided');
-    // "AUTHORISED" is neither paid nor voided — local status field is left alone, never assumed paid.
-    expect(fakeDb._store.invoiceRunItems.item3.status).toBe('sent');
-    expect(fakeDb._store.invoiceRunItems.item3.xeroStatus).toBe('AUTHORISED');
+    expect(mockBatchGetInvoiceStatuses).toHaveBeenCalledTimes(1);
+    expect([...mockBatchGetInvoiceStatuses.mock.calls[0][0]].sort()).toEqual(['inv-created', 'inv-emailfailed', 'inv-sent']);
+    expect(data.checked).toBe(3);
+    // email delivery never decided the financial state
+    expect(fakeDb._get('invoiceRunItems/emailFailed').paymentState).toBe('paid');
+    expect(fakeDb._get('invoiceRunItems/created').paymentState).toBe('unpaid');
+    expect(fakeDb._get('invoiceRuns/run1').status).toBe('completed');
+    expect(fakeDb._get('invoiceRuns/run2').status).toBe('partial'); // one invoice still owing
+    expect(fakeDb._get('settings/xeroSyncStatus').lastSuccessAt).toBeTruthy();
   });
 
-  it('never touches an item that is not currently status "sent" (already resolved, or never sent)', async () => {
-    mockIsXeroConnected.mockResolvedValue(true);
-    fakeDb._seed('invoiceRunItems', 'already-paid', { status: 'paid', xeroInvoiceId: 'inv1' });
-    fakeDb._seed('invoiceRunItems', 'never-sent', { status: 'pending' });
+  it('re-checks recently paid invoices (so a reversal in Xero is noticed) but not long-settled ones', async () => {
+    fakeDb = createFakeFirestore({
+      invoiceRuns: { run1: { status: 'completed', statusBeforeCompleted: 'sent' } },
+      invoiceRunItems: {
+        recent: { runId: 'run1', status: 'paid', paymentState: 'paid', xeroInvoiceId: 'inv-recent', paidAt: daysAgo(3), totalInc: 600 },
+        old: { runId: 'run1', status: 'paid', paymentState: 'paid', xeroInvoiceId: 'inv-old', paidAt: daysAgo(200), totalInc: 600 },
+      },
+    });
+    mockBatchGetInvoiceStatuses.mockResolvedValue([PAID('inv-recent')]);
+    const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
+    await GET(makeGetRequest('Bearer test-secret'));
+    expect(mockBatchGetInvoiceStatuses.mock.calls[0][0]).toEqual(['inv-recent']);
+  });
 
+  it('with nothing outstanding: a read-only connection health check instead (keeps Xero from lapsing)', async () => {
+    fakeDb = createFakeFirestore({ invoiceRunItems: { v: { status: 'voided', xeroInvoiceId: 'x' } } });
     const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
     const res = await GET(makeGetRequest('Bearer test-secret'));
     const data = await res.json();
-
-    expect(data.synced).toBe(0);
+    expect(res.status).toBe(200);
     expect(mockBatchGetInvoiceStatuses).not.toHaveBeenCalled();
+    expect(mockCheckXeroConnection).toHaveBeenCalledTimes(1);
+    expect(data.healthCheck.ok).toBe(true);
+    const status = fakeDb._get('settings/xeroSyncStatus');
+    expect(status.lastHealthCheckAt).toBeTruthy();
+    expect(status.connection).toBe('ok');
   });
 
-  it('is safe to run twice in a row (retry-safe) — re-syncing an already-paid invoice is a no-op', async () => {
-    mockIsXeroConnected.mockResolvedValue(true);
-    fakeDb._seed('invoiceRunItems', 'item1', { status: 'sent', xeroInvoiceId: 'inv1' });
-    mockBatchGetInvoiceStatuses.mockResolvedValue([{ InvoiceID: 'inv1', Status: 'PAID', FullyPaidOnDate: '2026-10-01' }]);
+  it('a Xero failure returns 500 and is recorded (message only, tokens redacted); nothing is changed', async () => {
+    fakeDb = createFakeFirestore({
+      invoiceRuns: { run1: { status: 'sent' } },
+      invoiceRunItems: { a: { runId: 'run1', status: 'sent', xeroInvoiceId: 'inv1', totalInc: 600 } },
+    });
+    mockBatchGetInvoiceStatuses.mockRejectedValue(new Error('Xero API GET /Invoices failed (503): upstream down token=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop'));
+    const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
+    const res = await GET(makeGetRequest('Bearer test-secret'));
+    expect(res.status).toBe(500);
+    expect(fakeDb._get('invoiceRunItems/a').status).toBe('sent');
+    const status = fakeDb._get('settings/xeroSyncStatus');
+    expect(status.connection).toBe('error');
+    expect(status.lastError.kind).toBe('xero_api');
+    expect(status.lastError.message).toContain('503');
+    expect(status.lastError.message).not.toMatch(/eyJ/);
+  });
 
+  it('is idempotent: running twice leaves exactly the same records', async () => {
+    fakeDb = createFakeFirestore({
+      invoiceRuns: { run1: { status: 'sent' } },
+      invoiceRunItems: { a: { runId: 'run1', status: 'sent', xeroInvoiceId: 'inv1', totalInc: 600 } },
+    });
+    mockBatchGetInvoiceStatuses.mockResolvedValue([PAID('inv1')]);
     const { GET } = await import('../../src/app/api/cron/sync-xero-invoices/route.js');
     await GET(makeGetRequest('Bearer test-secret'));
-    expect(fakeDb._store.invoiceRunItems.item1.status).toBe('paid');
-
-    // Second run: the item is no longer 'sent' (it's 'paid'), so the query simply won't pick it up again.
+    const once = { item: fakeDb._get('invoiceRunItems/a'), run: fakeDb._get('invoiceRuns/run1') };
     const res2 = await GET(makeGetRequest('Bearer test-secret'));
     const data2 = await res2.json();
-    expect(data2.synced).toBe(0);
+    expect(fakeDb._get('invoiceRunItems/a')).toEqual(once.item);
+    expect({ ...fakeDb._get('invoiceRuns/run1') }).toEqual(once.run);
+    expect(data2.changed).toBe(0);
+    expect(data2.runsCompleted).toEqual([]);
   });
 });

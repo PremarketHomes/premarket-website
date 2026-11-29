@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { batchGetInvoiceStatuses, updateInvoiceRunItem } from '../../services/xeroService';
+import { syncXeroPayments } from '../../services/xeroPaymentSync';
 import crypto from 'crypto';
 
 /**
@@ -64,17 +64,12 @@ export async function POST(request) {
       return NextResponse.json({ success: true, received: 0, updated: 0 });
     }
 
-    // One real call to Xero for every affected invoice in this batch —
-    // never trust the event itself for status.
-    const xeroInvoices = await batchGetInvoiceStatuses(invoiceIds);
+    // The shared sync (services/xeroPaymentSync.js): it reads each invoice's REAL current state
+    // from Xero (never trusting the event) and applies exactly the same rules as the daily sync
+    // and the "Sync from Xero" button, including completing a settled run.
+    const result = await syncXeroPayments({ xeroInvoiceIds: invoiceIds, trigger: 'webhook' });
 
-    let updated = 0;
-    for (const invoice of xeroInvoices) {
-      const result = await updateInvoiceRunItem(invoice.InvoiceID, invoice);
-      if (result) updated++;
-    }
-
-    return NextResponse.json({ success: true, received: invoiceIds.length, updated });
+    return NextResponse.json({ success: true, received: invoiceIds.length, updated: result.checked - result.notFoundInXero });
   } catch (err) {
     // A thrown error here (e.g. Xero's API temporarily unavailable)
     // deliberately surfaces as a non-2xx response — Xero retries

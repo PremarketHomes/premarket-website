@@ -114,10 +114,14 @@ export default function InvoiceRunDetail({ run, items, user, onRefresh }) {
           headers: { 'Content-Type': 'application/json' },
         });
       } else if (action === 'sync') {
-        await authFetch(`/api/admin/invoicing/runs/${run.id}/sync`, {
+        const res = await authFetch(`/api/admin/invoicing/runs/${run.id}/sync`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
         });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          alert(`Couldn't sync with Xero: ${data.error || `HTTP ${res.status}`}. Nothing was changed.`);
+        }
       }
       onRefresh?.();
     } catch (err) {
@@ -264,15 +268,20 @@ export default function InvoiceRunDetail({ run, items, user, onRefresh }) {
             {actionLoading === 'send' ? 'Sending to Xero...' : 'Send to Xero'}
           </button>
         )}
-        {['sent', 'partial'].includes(run.status) && (
-          <button
-            onClick={() => handleAction('sync')}
-            disabled={actionLoading === 'sync'}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-600 text-white rounded-lg text-sm font-medium hover:bg-slate-700 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${actionLoading === 'sync' ? 'animate-spin' : ''}`} />
-            {actionLoading === 'sync' ? 'Syncing...' : 'Sync from Xero'}
-          </button>
+        {['sent', 'partial', 'failed', 'completed'].includes(run.status) && (items || []).some((i) => i.xeroInvoiceId) && (
+          <div className="flex items-center gap-2">
+            {lastXeroCheck(items) && (
+              <span className="text-[11px] text-slate-400">Last checked with Xero {lastXeroCheck(items)}</span>
+            )}
+            <button
+              onClick={() => handleAction('sync')}
+              disabled={actionLoading === 'sync'}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-600 text-white rounded-lg text-sm font-medium hover:bg-slate-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${actionLoading === 'sync' ? 'animate-spin' : ''}`} />
+              {actionLoading === 'sync' ? 'Syncing...' : 'Sync from Xero'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -422,6 +431,38 @@ export default function InvoiceRunDetail({ run, items, user, onRefresh }) {
 // created before this feature shipped have no such field at all, so
 // an unrecognised/missing status renders nothing rather than a
 // potentially-wrong badge.
+// The invoice's payment state as Xero reports it (item.financials, from the run detail API).
+// Email delivery problems are shown in their own panel, never as the financial status.
+const INVOICE_BADGE = { paid: 'paid', credited: 'credited', partially_paid: 'part_paid', unpaid: 'unpaid', voided: 'voided', draft: 'draft' };
+export function invoiceBadgeStatus(item) {
+  const f = item.financials;
+  if (!f) return item.xeroStatus || item.status || 'pending';
+  if (f.isOverdue) return 'overdue';
+  return INVOICE_BADGE[f.paymentState] || item.xeroStatus || item.status || 'pending';
+}
+
+const money = (n) => `$${Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+export function paymentLine(f) {
+  if (!f || f.paymentState === 'voided' || f.paymentState === 'draft') return null;
+  const parts = [];
+  if (f.received > 0) parts.push(`Paid ${money(f.received)}`);
+  if (f.credited > 0) parts.push(`Credited ${money(f.credited)}`);
+  if (f.outstanding > 0) parts.push(`Due ${money(f.outstanding)}`);
+  return parts.join(' · ') || null;
+}
+
+/** Most recent time any invoice in this run was checked against Xero, as Brisbane time text. */
+export function lastXeroCheck(items) {
+  const times = (items || [])
+    .map((i) => i.lastSyncedAt)
+    .map((t) => (t?._seconds != null ? t._seconds * 1000 : t?.seconds != null ? t.seconds * 1000 : typeof t === 'string' ? Date.parse(t) : NaN))
+    .filter((ms) => Number.isFinite(ms));
+  if (!times.length) return null;
+  return new Date(Math.max(...times)).toLocaleString('en-AU', {
+    timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+  });
+}
+
 function BillingContactStatusBadge({ status }) {
   if (status === 'pending') {
     return (
@@ -476,7 +517,10 @@ function AgencyRow({
         <td className="px-4 py-3 text-right text-slate-400">${item.gstAmount?.toLocaleString()}</td>
         <td className="px-4 py-3 text-right font-semibold text-slate-900">${item.totalInc?.toLocaleString()}</td>
         <td className="px-4 py-3 text-center">
-          <InvoiceStatusBadge status={item.xeroStatus || item.status || 'pending'} />
+          <InvoiceStatusBadge status={invoiceBadgeStatus(item)} />
+          {paymentLine(item.financials) && (
+            <div className="mt-1 text-[10px] leading-tight text-slate-500 whitespace-nowrap">{paymentLine(item.financials)}</div>
+          )}
         </td>
         <td className="px-4 py-3 text-center">
           <div className="flex items-center justify-end gap-1">
@@ -523,7 +567,12 @@ function AgencyRow({
               {prop.totalInc != null ? `$${prop.totalInc.toLocaleString()} inc` : ''}
             </td>
             <td className="px-4 py-2 text-center">
-              {prop.chargeStatus && <InvoiceStatusBadge status={prop.chargeStatus} />}
+              {(prop.chargeDisplayStatus || prop.chargeStatus) && (
+                <InvoiceStatusBadge
+                  status={prop.chargeDisplayStatus || prop.chargeStatus}
+                  title={prop.chargeDisplayStatus && prop.chargeDisplayStatus !== prop.chargeStatus ? 'From the invoice’s status in Xero' : undefined}
+                />
+              )}
             </td>
             <td className="px-4 py-2 text-center">
               {isDraft && (
