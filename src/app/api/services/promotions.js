@@ -22,6 +22,11 @@ import { loadActiveOffice, isUsableAccount } from './bsoService';
 
 export const HPH_OFFICE_ID = 'ioxigzf4hcRtowqL4C94'; // Harcourts Property Hub (officeAdminInfo), confirmed 2026-11-16
 
+// Each promotion: { code, officeIds, endsAtMs, endsLabel, exclusionReason } plus an OPTIONAL startsAtMs. A promotion is
+// active from startsAtMs (or always, when absent) until endsAtMs (exclusive). Before it starts, its code is treated as
+// invalid, so an upcoming code is never revealed or usable early. The campaign page shows the promo field only while
+// some active promotion is available to the selling agent (hasEligiblePromotionForAgent); it never learns any code.
+
 export const PROMOTIONS = Object.freeze({
   HPHNOVEMBER: Object.freeze({
     code: 'HPHNOVEMBER',
@@ -62,10 +67,19 @@ export function eligibleOfficeIds(promo, env = process.env) {
 
 const fail = (reason, message, status) => { throw new PromoError(reason, message, status); };
 
+/** True while `promo` is running: on/after its optional startsAtMs and before endsAtMs. */
+export function isPromotionActive(promo, now = Date.now()) {
+  if (!promo || typeof promo.endsAtMs !== 'number') return false;
+  if (typeof promo.startsAtMs === 'number' && now < promo.startsAtMs) return false;
+  return now < promo.endsAtMs;
+}
+
 /** Resolve the promotion or throw a client-safe PromoError ('invalid' | 'expired'). */
 export function resolvePromotion(rawCode, now = Date.now()) {
   const promo = PROMOTIONS[normalizePromoCode(rawCode)];
   if (!promo) fail('invalid', PROMO_MESSAGES.invalid, 400);
+  // Not started yet: indistinguishable from an unknown code, so an upcoming promotion is never confirmed early.
+  if (typeof promo.startsAtMs === 'number' && now < promo.startsAtMs) fail('invalid', PROMO_MESSAGES.invalid, 400);
   if (now >= promo.endsAtMs) fail('expired', PROMO_MESSAGES.expired(promo), 400);
   return promo;
 }
@@ -76,6 +90,29 @@ export function resolvePromotion(rawCode, now = Date.now()) {
  */
 export async function checkPromotionForAgent(db, { code, ownerUid, now = Date.now(), env = process.env }) {
   const promo = resolvePromotion(code, now);
+  return checkPromoEligibility(db, { promo, ownerUid, env });
+}
+
+/**
+ * Whether ANY active promotion is available to the selling agent `ownerUid` right now: running, the agent's office is
+ * eligible and active, the account is a usable agent, and the agent hasn't already redeemed it. Returns only a boolean:
+ * no code, name or date ever leaves the server through this. Works for every entry in PROMOTIONS (nothing is specific
+ * to one promotion), and reads nothing at all when no promotion is running.
+ */
+export async function hasEligiblePromotionForAgent(db, { ownerUid, now = Date.now(), env = process.env, promotions = PROMOTIONS }) {
+  const active = Object.values(promotions).filter((p) => isPromotionActive(p, now));
+  for (const promo of active) {
+    try {
+      await checkPromoEligibility(db, { promo, ownerUid, env });
+      return true;
+    } catch (e) {
+      if (!(e instanceof PromoError)) throw e;
+    }
+  }
+  return false;
+}
+
+async function checkPromoEligibility(db, { promo, ownerUid, env = process.env }) {
   if (typeof ownerUid !== 'string' || !ownerUid) fail('not-eligible', PROMO_MESSAGES.notEligible, 400);
   const snap = await db.collection('users').doc(ownerUid).get();
   const owner = snap.exists ? { uid: ownerUid, ...snap.data() } : null;

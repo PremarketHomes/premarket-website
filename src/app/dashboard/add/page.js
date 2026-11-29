@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { authFetch } from '../../utils/authFetch';
 import { useRequireAgent } from '../../hooks/useRequireAgent';
+import { usePromoAvailability } from '../../hooks/usePromoAvailability';
 import { db } from '../../firebase/clientApp';
 import { useJsApiLoader, Autocomplete } from '@react-google-maps/api';
 import {
@@ -244,6 +245,12 @@ function AddPropertyInner() {
   // A redemption belongs to one selling agent: choosing a different agent clears an applied code.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setPromo(PROMO_IDLE); ownPromoRequestId.current = null; }, [ownerUid]);
+  // The promo field is shown only while some active promotion is available to the selling agent (agent, BSO and office
+  // admin alike). The server answers yes/no and never reveals a code; every code is still fully validated server-side.
+  const promoAvailable = usePromoAvailability({
+    userUid: user?.uid, ownerUid, needsOwner: isBsoCreator, ready: assignableLoaded || assignableFailed,
+  });
+  useEffect(() => { if (!promoAvailable) { setPromo(PROMO_IDLE); setPromoInput(''); ownPromoRequestId.current = null; } }, [promoAvailable]);
 
   // Agent assignment state
   const [selectedAgentId, setSelectedAgentId] = useState(null);
@@ -1590,7 +1597,7 @@ function AddPropertyInner() {
                   <p className="mt-3 text-sm text-[#e38100] font-medium">You must accept the terms to continue.</p>
                 )}
 
-                {!testCampaign && (
+                {!testCampaign && promoAvailable && (
                   <div data-testid="promo-code" className="mt-5">
                     <label htmlFor="promo-code-input" className="block text-sm font-medium text-stone-900 mb-2">
                       Promo Code <span className="font-normal text-stone-500">(optional)</span>
