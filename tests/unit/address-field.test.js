@@ -108,6 +108,31 @@ describe('picking a Google suggestion', () => {
     expect(screen.getByLabelText('Street number').value).toBe('2311');
     expect(last.valid).toBe(false);
   });
+  it('LIVE Google data (30 Nov 2026): the reversed "2311/7" suggestion has no street number, so the manual form opens, prefilled with the typed 7/2311', async () => {
+    // exactly what Google's place details returned for "2311/7 Gold Coast Highway, Mermaid Beach QLD, Australia"
+    const live = {
+      address_components: [
+        { types: ['route'], long_name: 'Gold Coast Highway', short_name: 'Gold Coast Hwy' },
+        { types: ['locality', 'political'], long_name: 'Mermaid Beach', short_name: 'Mermaid Beach' },
+        { types: ['country', 'political'], long_name: 'Australia', short_name: 'AU' },
+      ],
+      formatted_address: 'Gold Coast Hwy, Mermaid Beach, Australia', place_id: 'live',
+      geometry: { location: { lat: () => -28.0484067, lng: () => 153.4357116 } },
+    };
+    render(h(Harness));
+    await typeAndPick('7/2311 Gold Coast Highway', live);
+    expect(screen.getByTestId('address-manual')).toBeTruthy();
+    expect(screen.getByLabelText('Unit / apt (optional)').value).toBe('7');
+    expect(screen.getByLabelText('Street number').value).toBe('2311');
+    expect(screen.getByLabelText('Street name').value).toBe('Gold Coast Highway');
+    expect(screen.getByLabelText('Suburb').value).toBe('Mermaid Beach');
+    expect(last).toMatchObject({ valid: false }); // the old code saved "Gold Coast Hwy, Mermaid Beach, Australia" here
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'QLD' } });
+    fireEvent.change(screen.getByLabelText('Postcode'), { target: { value: '4218' } });
+    await act(async () => { fireEvent.click(screen.getByText('Use this address')); });
+    expect(last).toMatchObject({ valid: true, formattedAddress: JODI, addressSource: 'manual', locationSource: 'geocoded' });
+    expect(geocodeCalls[0]).toBe('2311 Gold Coast Highway, Mermaid Beach QLD 4218, Australia'); // the building, not the street point
+  });
   it('Enter without choosing a suggestion does nothing', async () => {
     render(h(Harness));
     await typeAndPick('7/2311 Gold', { name: '7/2311 Gold' });
@@ -151,6 +176,16 @@ describe('manual entry (no suggestions)', () => {
     await act(async () => { fireEvent.click(screen.getByText('Use this address')); });
     expect(screen.getByText(/couldn’t find that suburb and postcode/)).toBeTruthy();
     expect(last.valid).toBe(false);
+  });
+  it.each(['REQUEST_DENIED', 'OVER_QUERY_LIMIT', 'UNKNOWN_ERROR'])('the geocoder refuses (%s): never blocks; address saved as entered, map hidden, no suburb guess', async (status) => {
+    geocodeAnswer = () => ({ status });
+    render(h(Harness));
+    fireEvent.click(screen.getByText(/Enter it manually/));
+    fill({ 'Unit / apt (optional)': '7', 'Street number': '2311', 'Street name': 'Gold Coast Highway', Suburb: 'Mermaid Beach', State: 'QLD', Postcode: '4218' });
+    await act(async () => { fireEvent.click(screen.getByText('Use this address')); });
+    expect(last).toMatchObject({ valid: true, formattedAddress: JODI, location: null, locationSource: 'none' });
+    expect(geocodeCalls).toHaveLength(1); // no second (suburb) lookup after a refusal
+    expect(screen.getByText(/saved exactly as entered; the map will be hidden/)).toBeTruthy();
   });
   it('the geocoder is unavailable: never blocks; address saved, map hidden', async () => {
     delete window.google;
