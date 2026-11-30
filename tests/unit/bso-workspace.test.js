@@ -480,7 +480,12 @@ describe('editing and photos through the server', () => {
     // once Hannah deliberately assigns a manager, the office runs it
     await call(managerRoute, 'hannah', { method: 'POST', body: { managerUid: 'peta' }, params: { id: 'chantalOwn' } });
     expect((await call(roleRoute, 'peta', { params: { id: 'chantalOwn' } })).body).toMatchObject({ role: 'bso', canEdit: true });
-    expect((await call(detailsRoute, 'hannah', { method: 'PUT', body: { property: input({ title: 'Now managed' }) }, params: { id: 'chantalOwn' } })).status).toBe(200);
+    // details saves no longer carry the address (it is corrected through /api/properties/{id}/address)
+    const before = prop('chantalOwn').formattedAddress;
+    expect((await call(detailsRoute, 'hannah', { method: 'PUT', body: { property: input({ title: 'Now managed', address: undefined, formattedAddress: undefined }) }, params: { id: 'chantalOwn' } })).status).toBe(200);
+    expect(prop('chantalOwn').formattedAddress).toBe(before);
+    // a page opened before that change still sending a DIFFERENT address is refused, not silently dropped
+    expect((await call(detailsRoute, 'hannah', { method: 'PUT', body: { property: input({ title: 'Stale tab' }) }, params: { id: 'chantalOwn' } })).status).toBe(409);
     expect(readFileSync('src/app/dashboard/edit/[id]/page.js', 'utf8')).toContain('r.canEdit ? r.role || null : null');
   });
   it('photos attach idempotently (a resumed upload never duplicates) and only https images are accepted', async () => {

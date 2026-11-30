@@ -48,7 +48,7 @@ const PROTECTED_WRITE_PATHS = [
   /^\/api\/teams(\/|$)/,
   /^\/api\/properties\/managed(\/|$)/,
   /^\/api\/properties\/promo-create$/,
-  /^\/api\/properties\/[^/]+\/(managed|campaign-link)(\/|$)/,
+  /^\/api\/properties\/[^/]+\/(managed|campaign-link|address)(\/|$)/,
   /^\/api\/open-home(\/|$)/, // Open Home pilot (its public buyer routes also refuse writes in the service itself)
 ];
 
