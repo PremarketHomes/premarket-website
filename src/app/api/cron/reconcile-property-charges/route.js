@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { reconcileMissingCharges } from '../../services/billingService';
+import { sweepFounderNotifications } from '../../services/founderNotificationService';
 import { verifyCron } from '../../middleware/auth';
 
 export const maxDuration = 60;
@@ -30,7 +31,16 @@ export async function GET(request) {
 
   try {
     const result = await reconcileMissingCharges();
-    return NextResponse.json({ success: true, ...result });
+    // Founder notifications safety net: charges recorded in the last 24h (incl. any this sweep just recorded) and
+    // retries of failed sends. Its own failure never affects the billing reconciliation above.
+    let founderNotifications;
+    try {
+      founderNotifications = await sweepFounderNotifications();
+    } catch (err) {
+      console.error('Founder notification sweep error:', err?.message);
+      founderNotifications = { error: 'sweep-failed' };
+    }
+    return NextResponse.json({ success: true, ...result, founderNotifications });
   } catch (err) {
     console.error('Reconcile property charges cron error:', err);
     return NextResponse.json({ error: err.message }, { status: 500 });

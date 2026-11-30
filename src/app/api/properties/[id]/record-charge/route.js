@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminDb } from '../../../../firebase/adminApp';
 import { verifyAuth } from '../../../middleware/auth';
 import { recordPropertyCharge } from '../../../services/billingService';
+import { scheduleFounderNotification } from '../../../services/founderNotificationService';
 
 /**
  * POST /api/properties/[id]/record-charge
@@ -49,6 +50,8 @@ export async function POST(request, { params }) {
     }
 
     const result = await recordPropertyCharge({ id: propertyDoc.id, ...property });
+    // Founder notification, after the response (never affects this request). Idempotent: a repeat call never re-sends.
+    scheduleFounderNotification(propertyDoc.id, 'record-charge');
 
     return NextResponse.json({ success: true, ...result });
   } catch (err) {
