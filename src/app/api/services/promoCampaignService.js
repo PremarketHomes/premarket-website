@@ -47,7 +47,7 @@ export async function createOwnPromoProperty(db, { uid, requestId, input, accept
     ...fields,
     createdAt: FieldValue.serverTimestamp(),
     imageUploadProgress: pending ? { uploaded: 0, total: pending, inProgress: true } : { uploaded: existing, total: existing, inProgress: false },
-    offPlan: false, postcode: '', priceHistory: [], toPrice: null, showPriceRange: false,
+    offPlan: false, postcode: fields.postcode || '', priceHistory: [], toPrice: null, showPriceRange: false,
     active: true, visibility: false, acceptingOffers: true,
     campaignId: 'FqMZd0mWlNlSBl66s7BN',
     isEager: null, clientName: null, clientEmail: null, clientPhone: null,

@@ -294,3 +294,23 @@ describe('launch default: managed campaigns are OFF (directory, photos and teams
     expect(readFileSync('src/app/api/properties/[id]/record-charge/route.js', 'utf8')).not.toMatch(/managedCampaignsEnabled/);
   });
 });
+
+describe('address parts on a managed campaign (unit kept, postcode stored)', () => {
+  const parts = { formattedAddress: '7/2311 Gold Coast Highway, Mermaid Beach QLD 4218, Australia', unitNumber: '7', streetNumber: '2311', streetName: 'Gold Coast Highway', suburb: 'Mermaid Beach', state: 'QLD', postcode: '4218', addressSource: 'google', locationSource: 'google-place', location: { latitude: -28.04, longitude: 153.43 } };
+  it('stores the confirmed address, its parts and postcode; one charge as before', async () => {
+    const r = await post('hannah', { ownerUid: 'ann', requestId: rid(), acceptTerms: true, property: input(parts) });
+    expect(r.status).toBe(201);
+    const [, p] = props()[0];
+    expect(p).toMatchObject({ formattedAddress: parts.formattedAddress, unitNumber: '7', streetNumber: '2311', postcode: '4218', state: 'QLD', location: parts.location, locationSource: 'google-place' });
+    expect(recordPropertyCharge).toHaveBeenCalledTimes(1);
+  });
+  it('a reversed or unit-less display address is refused before anything is created or charged', async () => {
+    for (const formattedAddress of ['2311/7 Gold Coast Hwy, Mermaid Beach QLD 4218, Australia', '2311 Gold Coast Hwy, Mermaid Beach QLD 4218, Australia']) {
+      const r = await post('hannah', { ownerUid: 'ann', requestId: rid(), acceptTerms: true, property: input({ ...parts, formattedAddress }) });
+      expect(r.status).toBe(400);
+    }
+    expect(props()).toHaveLength(0);
+    expect(recordPropertyCharge).not.toHaveBeenCalled();
+    expect(sendCampaignLinkOnce).not.toHaveBeenCalled();
+  });
+});

@@ -61,10 +61,12 @@ describe('Add Property: final refinements', () => {
     expect(add).toContain('listingStatus,');
     expect(add).toContain("step === STEPS.TYPE && !type");
   });
-  it('restricts address autocomplete to Australian street addresses', () => {
-    expect(add).toContain("componentRestrictions: { country: 'au' }");
-    expect(add).toContain("types: ['address']");
-    expect(add).toContain('onPlaceChanged={handlePlaceChanged}');
+  it('restricts address autocomplete to Australian street addresses (shared AddressField)', () => {
+    const field = fs.readFileSync(path.join(process.cwd(), 'src/app/components/AddressField.js'), 'utf8');
+    expect(add).toContain('<AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange}');
+    expect(field).toContain("componentRestrictions: { country: 'au' }");
+    expect(field).toContain("types: ['address']");
+    expect(field).toContain('onPlaceChanged={handlePlaceChanged}');
   });
   it('has no corrupted utility classes from the palette swap', () => {
     expect(add).not.toMatch(/transtone|stone-ate/);

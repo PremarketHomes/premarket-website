@@ -9,7 +9,7 @@ import { authFetch } from '../../utils/authFetch';
 import { useRequireAgent } from '../../hooks/useRequireAgent';
 import { usePromoAvailability } from '../../hooks/usePromoAvailability';
 import { db } from '../../firebase/clientApp';
-import { useJsApiLoader, Autocomplete } from '@react-google-maps/api';
+import { useJsApiLoader } from '@react-google-maps/api';
 import {
   collection,
   addDoc,
@@ -24,7 +24,6 @@ import { enqueuePropertyUpload, enqueueManagedCreate, enqueueManagedVideoUpload,
 import ImagePositioner from '../../components/ImagePositioner';
 import { cropAreaToObjectPosition } from '../../utils/imageCrop';
 import {
-  MapPin,
   DollarSign,
   Bed,
   Image as ImageIcon,
@@ -43,6 +42,22 @@ import {
 } from 'lucide-react';
 import { onSnapshot, query, where } from 'firebase/firestore';
 import AgentSelector from '../../components/AgentSelector';
+import AddressField from '../../components/AddressField';
+import { validateAddressParts, displayAddressMatchesParts, importedStreet } from '../../utils/propertyAddress';
+
+// Structured address parts sent with a new campaign (only when they are valid and agree with the display address;
+// otherwise nothing extra is sent and the display address is used exactly as before).
+function addressPayload(info) {
+  if (!info?.streetNumber) return {};
+  const check = validateAddressParts(info);
+  if (!check.ok || !displayAddressMatchesParts(info.formattedAddress, check.parts)) return {};
+  return {
+    ...check.parts,
+    addressSource: info.addressSource || 'google',
+    googlePlaceId: info.googlePlaceId || null,
+    locationSource: info.locationSource || (info.location ? 'google-place' : 'none'),
+  };
+}
 import AgentCombobox from '../components/AgentCombobox';
 import AgentModal from '../../components/AgentModal';
 import { pickNotificationUser } from '../../utils/notificationUser';
@@ -119,7 +134,6 @@ function AddPropertyInner() {
   const { user, userData, loading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const autocompleteRef = useRef(null);
 
   const { isLoaded: mapsLoaded } = useJsApiLoader({
     id: 'gmaps-script',
@@ -132,6 +146,14 @@ function AddPropertyInner() {
 
   // Property fields
   const [formattedAddress, setFormattedAddress] = useState('');
+  // The confirmed address from AddressField (display address, parts, coordinates, where it came from).
+  const [addressInfo, setAddressInfo] = useState({ valid: false });
+  const handleAddressChange = (info) => {
+    setAddressInfo(info);
+    setFormattedAddress(info.valid ? info.formattedAddress || '' : '');
+    setAddress(info.valid ? info.address || '' : '');
+    setLocation(info.location || null);
+  };
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState(null);
   const [type, setType] = useState(null);
@@ -423,7 +445,7 @@ function AddPropertyInner() {
   });
 
   const handleSelectAgentboxListing = (listing) => {
-    const street = listing.streetAddress || [listing.unitNumber, listing.streetNumber, listing.streetName].filter(Boolean).join(' ');
+    const street = importedStreet(listing);
     const suburb = listing.suburb || '';
     const state = listing.state || '';
     const postcode = listing.postcode || '';
@@ -435,6 +457,14 @@ function AddPropertyInner() {
     if (listing.latitude && listing.longitude) {
       setLocation({ latitude: listing.latitude, longitude: listing.longitude });
     }
+    // Keep the address step in step with the imported listing (its parts are sent only if they validate).
+    setAddressInfo({
+      formattedAddress: full, address: area,
+      location: listing.latitude && listing.longitude ? { latitude: listing.latitude, longitude: listing.longitude } : null,
+      locationSource: listing.latitude && listing.longitude ? 'agentbox' : 'none',
+      unitNumber: listing.unitNumber || '', streetNumber: listing.streetNumber || '', streetName: listing.streetName || '',
+      suburb, state, postcode, addressSource: 'agentbox', valid: !!full, needsConfirmation: false,
+    });
 
     // Pre-fill other fields
     const typeMap = { house: 1, apartment: 2, unit: 2, flat: 2, villa: 3, townhouse: 4, terrace: 4, duplex: 4, acreage: 5, land: 5, rural: 5 };
@@ -498,31 +528,6 @@ function AddPropertyInner() {
       return '';
     }
   }, [priceRaw]);
-
-  const handlePlaceChanged = () => {
-    const autocomplete = autocompleteRef.current;
-    if (!autocomplete) return;
-
-    const place = autocomplete.getPlace();
-    const fullFormatted = place?.formatted_address || '';
-    const lat = place?.geometry?.location?.lat?.();
-    const lng = place?.geometry?.location?.lng?.();
-
-    let areaAddress = '';
-    if (place?.address_components) {
-      const components = place.address_components;
-      const suburb = components.find((c) => c.types.includes('locality'))?.long_name || '';
-      const state = components.find((c) => c.types.includes('administrative_area_level_1'))?.short_name || '';
-      const country = components.find((c) => c.types.includes('country'))?.long_name || '';
-      areaAddress = [suburb, state, country].filter(Boolean).join(' ');
-    }
-
-    setAddress(areaAddress || '');
-    setFormattedAddress(fullFormatted || '');
-    if (lat && lng) {
-      setLocation({ latitude: lat, longitude: lng });
-    }
-  };
 
   const [mediaDragging, setMediaDragging] = useState(false);
 
@@ -632,8 +637,10 @@ function AddPropertyInner() {
         newErrors.step = 'Agents are still loading. One moment.';
       } else if (isBsoCreator && !ownerUid) {
         newErrors.step = 'Choose the selling agent for this campaign.';
-      } else if (!address || !location?.latitude || !location?.longitude) {
-        newErrors.step = 'Please select a valid address from suggestions.';
+      } else if (addressInfo.needsConfirmation) {
+        newErrors.step = 'Please confirm which address is correct.';
+      } else if (!addressInfo.valid || !formattedAddress || !address) {
+        newErrors.step = 'Choose the address from the suggestions, or enter it manually.';
       }
     }
     if (step === STEPS.TYPE && !type) {
@@ -713,7 +720,7 @@ function AddPropertyInner() {
             ...(testCampaign && testCampaignOffered ? { testCampaign: true } : {}),
             ...(promoApplied && !testCampaign ? { promoCode: promo.code } : {}),
             property: {
-              address, formattedAddress, bathrooms, bedrooms, carSpaces, description,
+              address, formattedAddress, ...addressPayload(addressInfo), bathrooms, bedrooms, carSpaces, description,
               ...(heroFocalPoint ? { heroFocalPoint } : {}),
               features: Object.keys(features).filter((f) => features[f]),
               location, price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
@@ -762,7 +769,7 @@ function AddPropertyInner() {
             requestId: ownPromoRequestId.current, promoCode: promo.code, acceptTerms: termsAccepted,
             agentId: selectedAgentId || null, pendingPhotos: imageFiles.length,
             property: {
-              address, formattedAddress, bathrooms, bedrooms, carSpaces, description, imageUrls: existingUrls,
+              address, formattedAddress, ...addressPayload(addressInfo), bathrooms, bedrooms, carSpaces, description, imageUrls: existingUrls,
               ...(heroFocalPoint ? { heroFocalPoint } : {}),
               features: Object.keys(features).filter((f) => features[f]),
               location, price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
@@ -802,6 +809,7 @@ function AddPropertyInner() {
         location,
         offPlan: false,
         postcode: '',
+        ...addressPayload(addressInfo), // unit, street, suburb, state and postcode (fills postcode) when they validate
         priceHistory: [],
         price: priceRaw,
         toPrice: null,
@@ -1002,40 +1010,10 @@ function AddPropertyInner() {
                   </div>
                 )}
                 <h2 className="font-serif text-[28px] sm:text-3xl leading-tight text-stone-900 mb-2">Where is the property?</h2>
-                <p className="text-[15px] text-stone-500 mb-8">Start typing and select from the suggestions.</p>
+                <p className="text-[15px] text-stone-500 mb-8">Start typing and select from the suggestions, or enter it manually.</p>
 
-                {mapsLoaded ? (
-                  <Autocomplete
-                    onLoad={(ref) => (autocompleteRef.current = ref)}
-                    onPlaceChanged={handlePlaceChanged}
-                    options={{ componentRestrictions: { country: 'au' }, types: ['address'] }}
-                  >
-                    <div className="relative">
-                      <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
-                      <input
-                        type="text"
-                        placeholder="123 Main Street, Sydney NSW"
-                        className="w-full pl-12 pr-4 py-4 rounded-md border border-stone-300 bg-white focus:border-[#e38100] focus:ring-1 focus:ring-[#e38100]/30 outline-none transition-colors text-stone-900 text-base"
-                      />
-                    </div>
-                  </Autocomplete>
-                ) : (
-                  <div className="relative">
-                    <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-300" />
-                    <input
-                      type="text"
-                      placeholder="Loading address search..."
-                      disabled
-                      className="w-full pl-12 pr-4 py-4 rounded-md border border-stone-200 bg-stone-50 text-stone-400 text-lg"
-                    />
-                  </div>
-                )}
-
-                {address && (
-                  <div className="mt-4 p-4 bg-stone-100/60 rounded-md border border-stone-200">
-                    <p className="text-sm text-stone-800"><strong>Selected:</strong> {formattedAddress}</p>
-                  </div>
-                )}
+                {/* Google suggestions assist; manual entry, unit numbers and conflict checks: components/AddressField.js */}
+                <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="add-address" />
 
                 {/* Show Address Toggle */}
                 {address && (
@@ -1148,7 +1126,7 @@ function AddPropertyInner() {
                       ) : (
                         <div className="space-y-2">
                           {filteredAbListings.map((listing) => {
-                            const street = listing.streetAddress || [listing.unitNumber, listing.streetNumber, listing.streetName].filter(Boolean).join(' ');
+                            const street = importedStreet(listing);
                             const fullAddr = [street, listing.suburb, listing.state].filter(Boolean).join(', ');
                             const imgArr = listing.images || listing.photos || [];
                             const imgUrl = imgArr[0]?.url || imgArr[0]?.original || imgArr[0]?.medium || (typeof imgArr[0] === 'string' ? imgArr[0] : null);

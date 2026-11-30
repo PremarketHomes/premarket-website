@@ -9,6 +9,7 @@ import { loadActiveOffice, isActiveBso, getBsoAccess, bsoUidsOf, isUsableAccount
 import { sellingAgentThemeLookup } from './teamThemes';
 import { managedTeamOf, isTeamManagerFor } from './teamAccess';
 import { countsAsOpinion } from '../../utils/opinionRecords';
+import { validateAddressParts, displayAddressMatchesParts, addressMateriallyChanged, partsFromDisplayAddress, areaLine } from '../../utils/propertyAddress';
 
 /**
  * Office-managed campaigns, built on the EXISTING property model (no second campaign system).
@@ -182,6 +183,46 @@ const isHttpsImage = (u) => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.te
  * Allowlist, never a pass-through. Server-controlled fields (userId, managedByUid, billing/agent flags, stats, terms,
  * visibility defaults) are set here and can never come from the client.
  */
+// ── Property address ────────────────────────────────────────────────────────────────────────────────────────────────
+// The display address (formattedAddress) is what people confirmed; the structured parts and the building's coordinates
+// are kept alongside it. Every unit-bearing address is checked so the unit sits immediately before its street number.
+export const ADDRESS_FIELDS = ['address', 'formattedAddress', 'location', 'locationSource', 'unitNumber', 'streetNumber',
+  'streetName', 'suburb', 'state', 'postcode', 'addressSource', 'googlePlaceId'];
+const ADDRESS_SOURCES = new Set(['google', 'google-corrected', 'manual', 'agentbox', 'rex', 'existing', 'existing-edited']);
+const LOCATION_SOURCES = new Set(['google-place', 'geocoded', 'suburb', 'existing', 'none', 'agentbox', 'rex']);
+const cleanAddressText = (v, max) => (typeof v === 'string' ? v.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>{}\\^`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+function validLocation(loc) {
+  if (!loc || typeof loc !== 'object') return null;
+  const latitude = Number(loc.latitude); const longitude = Number(loc.longitude);
+  return Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
+}
+
+/**
+ * Optional structured address parts sent with a campaign. None sent (an older client or the mobile app): {} and the
+ * display address is used as before. Any sent: they must be a valid Australian address AND agree with the display
+ * address (a unit immediately before its street number), otherwise the request is refused rather than guessed.
+ */
+export function sanitizeAddressParts(input, { formattedAddress }) {
+  const sent = ['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode'].some((k) => typeof input?.[k] === 'string' && input[k].trim());
+  if (!sent) return {};
+  const check = validateAddressParts(input);
+  if (!check.ok) throw new ManagedCampaignError(Object.values(check.errors)[0]);
+  if (!displayAddressMatchesParts(formattedAddress, check.parts)) {
+    throw new ManagedCampaignError('The address doesn’t match its unit and street number. Please confirm the address.');
+  }
+  return {
+    unitNumber: check.parts.unitNumber || null,
+    streetNumber: check.parts.streetNumber,
+    streetName: check.parts.streetName,
+    suburb: check.parts.suburb,
+    state: check.parts.state,
+    postcode: check.parts.postcode,
+    addressSource: ADDRESS_SOURCES.has(input.addressSource) ? input.addressSource : 'manual',
+    googlePlaceId: str(input.googlePlaceId, 300) || null,
+    locationSource: LOCATION_SOURCES.has(input.locationSource) ? input.locationSource : (validLocation(input.location) ? 'google-place' : 'none'),
+  };
+}
+
 export function sanitizePropertyInput(input) {
   if (!input || typeof input !== 'object') throw new ManagedCampaignError('Invalid campaign details');
   const address = str(input.address, 300);
@@ -201,9 +242,11 @@ export function sanitizePropertyInput(input) {
   const listingStatus = input.listingStatus === 'on-market' ? 'on-market' : 'premarket';
   const price = String(input.price ?? '').replace(/[^0-9]/g, '');
   if (!price) throw new ManagedCampaignError('An estimated price is required');
+  const formattedAddress = cleanAddressText(input.formattedAddress, 300) || address;
   return {
     address,
-    formattedAddress: str(input.formattedAddress, 300) || address,
+    formattedAddress,
+    ...sanitizeAddressParts(input, { formattedAddress }),
     bathrooms: num(input.bathrooms), bedrooms: num(input.bedrooms), carSpaces: num(input.carSpaces),
     description: str(input.description, 10000),
     imageUrls,
@@ -264,7 +307,7 @@ export async function createManagedProperty(db, { actorUid, ownerUid, requestId,
     ...fields,
     createdAt: FieldValue.serverTimestamp(),
     imageUploadProgress: { uploaded: fields.imageUrls.length, total: fields.imageUrls.length, inProgress: false },
-    priceHistory: [], toPrice: null, showPriceRange: false, offPlan: false, postcode: '',
+    priceHistory: [], toPrice: null, showPriceRange: false, offPlan: false, postcode: fields.postcode || '',
     active: true, visibility: false, acceptingOffers: true,
     campaignId: 'FqMZd0mWlNlSBl66s7BN',
     isEager: null, clientName: null, clientEmail: null, clientPhone: null,
@@ -435,7 +478,17 @@ export async function reassignManager(db, { actorUid, propertyId, managerUid }) 
 export async function updateManagedDetails(db, { actorUid, propertyId, input }) {
   const { ref, property, owner, role } = await loadCampaignFor(db, { actorUid, propertyId });
   assertMayEdit(role, property);
-  const fields = sanitizePropertyInput(input);
+  if (!input || typeof input !== 'object') throw new ManagedCampaignError('Invalid campaign details');
+  // The address is changed only through updateCampaignAddress (validated, audited, coordinates kept unless the building
+  // changes). Details edits never touch it, so an edit can no longer wipe a campaign's coordinates. A page opened before
+  // this change still sends its address here: unchanged is fine; a changed one is refused (never silently dropped).
+  if (typeof input.formattedAddress === 'string' && cleanAddressText(input.formattedAddress, 300) !== cleanAddressText(property.formattedAddress || '', 300)) {
+    throw new ManagedCampaignError('Addresses are now corrected in their own step. Please reload this page and try again.', 409);
+  }
+  const detailsInput = { ...input, address: property.address || property.formattedAddress || input.address, formattedAddress: '' };
+  for (const k of ADDRESS_FIELDS) if (k !== 'address' && k !== 'formattedAddress') delete detailsInput[k];
+  const fields = sanitizePropertyInput(detailsInput);
+  for (const k of ADDRESS_FIELDS) delete fields[k];
   const patch = {
     ...fields,
     heroFocalPoint: fields.heroFocalPoint || null,
@@ -447,6 +500,79 @@ export async function updateManagedDetails(db, { actorUid, propertyId, input }) 
   try { await db.collection('draftProperties').doc(propertyId).set({ ...patch, override: true }, { merge: true }); } catch (e) { console.error('draftProperties write failed', propertyId, e.message); }
   await audit(db, { action: 'campaign.edit', propertyId, ownerUid: property.userId, actorUid, actorRole: role, officeId: owner?.officeId || null });
   return { propertyId, role };
+}
+
+/**
+ * Correct an existing campaign's address IN PLACE (same campaign id, buyer link, opinions, photos, charge).
+ * Who: the same people who may edit the campaign (owner; managing BSO; office admin of an office-managed campaign;
+ * team manager), or a super-admin. Office boundaries come from resolveCampaignRole, exactly as for other edits.
+ * Coordinates: kept when only the unit (or the wording) changes, since every unit shares the building; a changed
+ * building (street number, street, suburb or postcode) must come with its newly confirmed coordinates.
+ * Writes only the address fields + updatedAt, and one 'campaign.addressCorrected' audit entry. It never touches billing
+ * charges, promotions, founder notifications or campaign emails.
+ */
+export async function updateCampaignAddress(db, { actorUid, propertyId, input, superAdmin = false }) {
+  let ref; let property; let owner; let role;
+  if (superAdmin) {
+    if (typeof propertyId !== 'string' || !propertyId) throw new ManagedCampaignError('Campaign not found', 404);
+    ref = db.collection('properties').doc(propertyId);
+    const snap = await ref.get();
+    if (!snap.exists) throw new ManagedCampaignError('Campaign not found', 404);
+    property = snap.data();
+    owner = await loadUser(db, property.userId);
+    role = 'superAdmin';
+  } else {
+    ({ ref, property, owner, role } = await loadCampaignFor(db, { actorUid, propertyId }));
+    assertMayEdit(role, property);
+  }
+  if (!input || typeof input !== 'object') throw new ManagedCampaignError('Invalid address');
+  const formattedAddress = cleanAddressText(input.formattedAddress, 300);
+  if (!formattedAddress) throw new ManagedCampaignError('A property address is required');
+  const check = validateAddressParts(input);
+  if (!check.ok) throw new ManagedCampaignError(Object.values(check.errors)[0]);
+  if (!displayAddressMatchesParts(formattedAddress, check.parts)) {
+    throw new ManagedCampaignError('The address doesn’t match its unit and street number. Please confirm the address.');
+  }
+  const parts = check.parts;
+  const before = {
+    ...partsFromDisplayAddress(property.formattedAddress || ''),
+    ...Object.fromEntries(['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode'].filter((k) => typeof property[k] === 'string' && property[k]).map((k) => [k, property[k]])),
+  };
+  const buildingChanged = addressMateriallyChanged(before, parts);
+  let location = validLocation(property.location);
+  let locationSource = property.locationSource || (location ? 'existing' : 'none');
+  if (buildingChanged || !location) {
+    // A different building never keeps the old coordinates: it takes the newly confirmed ones, or none (map hidden)
+    // when they could not be confirmed. A unit-only correction keeps the building's coordinates untouched.
+    const confirmed = validLocation(input.location);
+    if (confirmed) { location = confirmed; locationSource = LOCATION_SOURCES.has(input.locationSource) ? input.locationSource : 'geocoded'; }
+    else if (buildingChanged) { location = null; locationSource = 'none'; }
+  }
+  const next = {
+    formattedAddress,
+    address: areaLine(parts),
+    unitNumber: parts.unitNumber || null,
+    streetNumber: parts.streetNumber,
+    streetName: parts.streetName,
+    suburb: parts.suburb,
+    state: parts.state,
+    postcode: parts.postcode,
+    addressSource: ADDRESS_SOURCES.has(input.addressSource) ? input.addressSource : 'manual',
+    googlePlaceId: str(input.googlePlaceId, 300) || property.googlePlaceId || null,
+    location,
+    locationSource,
+  };
+  const unchanged = next.formattedAddress === property.formattedAddress
+    && ['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode'].every((k) => (property[k] ?? null) === (next[k] ?? null));
+  if (unchanged) return { propertyId, role, changed: false, locationChanged: false };
+
+  await ref.update({ ...next, updatedAt: FieldValue.serverTimestamp() });
+  try { await db.collection('draftProperties').doc(propertyId).set({ ...next, override: true }, { merge: true }); } catch (e) { console.error('draftProperties write failed', propertyId, e.message); }
+  await audit(db, {
+    action: 'campaign.addressCorrected', propertyId, ownerUid: property.userId, actorUid, actorRole: role, officeId: owner?.officeId || null,
+    before: property.formattedAddress || null, after: formattedAddress, locationChanged: buildingChanged,
+  });
+  return { propertyId, role, changed: true, locationChanged: buildingChanged };
 }
 
 /**

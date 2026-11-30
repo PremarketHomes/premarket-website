@@ -8,7 +8,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useRequireAgent } from '../../../hooks/useRequireAgent';
 import { authFetch } from '../../../utils/authFetch';
 import { db } from '../../../firebase/clientApp';
-import { useJsApiLoader, Autocomplete } from '@react-google-maps/api';
+import { useJsApiLoader } from '@react-google-maps/api';
 import {
   doc,
   getDoc,
@@ -21,12 +21,12 @@ import {
   where,
 } from 'firebase/firestore';
 import AgentSelector from '../../../components/AgentSelector';
+import AddressField, { addressFromProperty } from '../../../components/AddressField';
 import AgentModal from '../../../components/AgentModal';
 import ImagePositioner from '../../../components/ImagePositioner';
 import { cropAreaToObjectPosition } from '../../../utils/imageCrop';
 import { enqueuePropertyUpload, enqueueManagedMediaUpload, enqueueManagedVideoUpload, VIDEO_UPLOADS_AVAILABLE, VIDEO_UNAVAILABLE_MESSAGE } from '../../../utils/mediaUploadManager';
 import {
-  MapPin,
   DollarSign,
   Bed,
   Image as ImageIcon,
@@ -70,7 +70,6 @@ export default function EditPropertyPage() {
   const router = useRouter();
   const params = useParams();
   const propertyId = params.id;
-  const autocompleteRef = useRef(null);
 
   const { isLoaded: mapsLoaded } = useJsApiLoader({
     id: 'gmaps-script',
@@ -85,6 +84,17 @@ export default function EditPropertyPage() {
   const [formattedAddress, setFormattedAddress] = useState('');
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState(null);
+  // The address step (components/AddressField.js). A changed address is saved through /api/properties/{id}/address
+  // (validated, audited, coordinates kept unless the building changes); other edits never touch the address.
+  const [addressInfo, setAddressInfo] = useState({ valid: false });
+  const [originalAddress, setOriginalAddress] = useState(null);
+  const savedAddress = useRef('');
+  const handleAddressChange = (info) => {
+    setAddressInfo(info);
+    setFormattedAddress(info.valid ? info.formattedAddress || '' : '');
+    setAddress(info.valid ? info.address || '' : '');
+    setLocation(info.location || null);
+  };
   const [type, setType] = useState(null);
   const [listingStatus, setListingStatus] = useState('premarket');
   const [priceRaw, setPriceRaw] = useState('');
@@ -177,6 +187,9 @@ export default function EditPropertyPage() {
         setFormattedAddress(p.formattedAddress || '');
         setAddress(p.address || '');
         setLocation(p.location || null);
+        setAddressInfo(addressFromProperty(p));
+        setOriginalAddress(addressFromProperty(p));
+        savedAddress.current = p.formattedAddress || '';
         // Normalize propertyType: could be a number (1-5), a string number ("1"-"5"), or a string name ("House", "Apartment", etc.)
         const rawType = p.propertyType;
         if (rawType != null) {
@@ -279,29 +292,23 @@ export default function EditPropertyPage() {
     }
   }, [priceRaw]);
 
-  const handlePlaceChanged = () => {
-    const autocomplete = autocompleteRef.current;
-    if (!autocomplete) return;
-
-    const place = autocomplete.getPlace();
-    const fullFormatted = place?.formatted_address || '';
-    const lat = place?.geometry?.location?.lat?.();
-    const lng = place?.geometry?.location?.lng?.();
-
-    let areaAddress = '';
-    if (place?.address_components) {
-      const components = place.address_components;
-      const suburb = components.find((c) => c.types.includes('locality'))?.long_name || '';
-      const state = components.find((c) => c.types.includes('administrative_area_level_1'))?.short_name || '';
-      const country = components.find((c) => c.types.includes('country'))?.long_name || '';
-      areaAddress = [suburb, state, country].filter(Boolean).join(' ');
-    }
-
-    setAddress(areaAddress || '');
-    setFormattedAddress(fullFormatted || '');
-    if (lat && lng) {
-      setLocation({ latitude: lat, longitude: lng });
-    }
+  // Saves a changed address (no-op when unchanged). Same campaign, link, opinions, photos and charge.
+  const saveAddressIfChanged = async () => {
+    if (!addressInfo.valid || addressInfo.formattedAddress === savedAddress.current) return;
+    const res = await authFetch(`/api/properties/${propertyId}/address`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        formattedAddress: addressInfo.formattedAddress,
+        unitNumber: addressInfo.unitNumber || '', streetNumber: addressInfo.streetNumber, streetName: addressInfo.streetName,
+        suburb: addressInfo.suburb, state: addressInfo.state, postcode: addressInfo.postcode,
+        addressSource: addressInfo.addressSource, googlePlaceId: addressInfo.googlePlaceId || null,
+        location: addressInfo.location || null, locationSource: addressInfo.locationSource,
+      }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(out.error || 'The address could not be saved.'), { addressError: true });
+    savedAddress.current = addressInfo.formattedAddress;
   };
 
   const [mediaDragging, setMediaDragging] = useState(false);
@@ -407,8 +414,10 @@ export default function EditPropertyPage() {
     const newErrors = {};
 
     if (step === STEPS.ADDRESS) {
-      if (!address || !location?.latitude || !location?.longitude) {
-        newErrors.step = 'Please select a valid address from suggestions.';
+      if (addressInfo.needsConfirmation) {
+        newErrors.step = 'Please confirm which address is correct.';
+      } else if (!addressInfo.valid || !formattedAddress || !address) {
+        newErrors.step = 'Choose the address from the suggestions, or enter it manually.';
       }
     }
     if (step === STEPS.TYPE && !type) {
@@ -461,10 +470,12 @@ export default function EditPropertyPage() {
       const newFiles = images.filter(img => typeof img !== 'string');
       const hasNewMedia = newFiles.length > 0 || (video && !existingVideoUrl);
 
-      // Save metadata immediately (with existing images, new ones added in background)
+      // A changed address first (validated + audited on the server); nothing else is saved if it is refused.
+      await saveAddressIfChanged();
+
+      // Save metadata immediately (with existing images, new ones added in background). The address and its
+      // coordinates are not part of this save, so an unrelated edit can never change or clear them.
       const updateData = {
-        address,
-        formattedAddress,
         bathrooms,
         bedrooms,
         carSpaces,
@@ -472,7 +483,6 @@ export default function EditPropertyPage() {
         imageUrls: existingUrls,
         heroFocalPoint: heroFocalPoint || null,
         features: Object.keys(features).filter((f) => features[f]),
-        location,
         price: priceRaw,
         squareFootage,
         title,
@@ -506,7 +516,7 @@ export default function EditPropertyPage() {
       router.push(`/dashboard?updated=1`);
     } catch (err) {
       console.error('Update failed:', err);
-      setErrors({ step: 'Something went wrong. Please try again.' });
+      setErrors({ step: err?.addressError ? err.message : 'Something went wrong. Please try again.' });
       setIsSubmitting(false);
     }
   };
@@ -519,15 +529,16 @@ export default function EditPropertyPage() {
     const newFiles = images.filter((img) => typeof img !== 'string');
     try {
       setIsSubmitting(true);
+      await saveAddressIfChanged(); // a changed address first; nothing else is saved if it is refused
       const res = await authFetch(`/api/properties/${propertyId}/managed/details`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           property: {
-            address, formattedAddress, bathrooms, bedrooms, carSpaces, description,
+            bathrooms, bedrooms, carSpaces, description,
             imageUrls: existingUrls, heroFocalPoint: heroFocalPoint || null,
             features: Object.keys(features).filter((f) => features[f]),
-            location, price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
+            price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
           },
         }),
       });
@@ -613,37 +624,9 @@ export default function EditPropertyPage() {
             {step === STEPS.ADDRESS && (
               <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-200">
                 <h2 className="text-2xl font-bold text-slate-900 mb-2">Where is the property?</h2>
-                <p className="text-slate-500 mb-6">Start typing and select from the suggestions.</p>
+                <p className="text-slate-500 mb-6">Correct the address here: add a unit number, choose a suggestion, or enter it manually. The campaign link, opinions and photos stay the same.</p>
 
-                {mapsLoaded ? (
-                  <Autocomplete onLoad={(ref) => (autocompleteRef.current = ref)} onPlaceChanged={handlePlaceChanged}>
-                    <div className="relative">
-                      <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                      <input
-                        type="text"
-                        placeholder="123 Main Street, Sydney NSW"
-                        defaultValue={formattedAddress}
-                        className="w-full pl-12 pr-4 py-4 rounded-xl border border-slate-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none transition-all text-slate-900 text-lg"
-                      />
-                    </div>
-                  </Autocomplete>
-                ) : (
-                  <div className="relative">
-                    <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300" />
-                    <input
-                      type="text"
-                      placeholder="Loading address search..."
-                      disabled
-                      className="w-full pl-12 pr-4 py-4 rounded-xl border border-slate-200 bg-slate-50 text-slate-400 text-lg"
-                    />
-                  </div>
-                )}
-
-                {address && (
-                  <div className="mt-4 p-4 bg-orange-50 rounded-xl border border-orange-200">
-                    <p className="text-sm text-orange-800"><strong>Selected:</strong> {formattedAddress}</p>
-                  </div>
-                )}
+                <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="edit-address" original={originalAddress} />
 
                 {/* Show Address Toggle */}
                 {address && (
