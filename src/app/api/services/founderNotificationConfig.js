@@ -58,6 +58,7 @@ export async function getFounderNotificationConfig() {
     enabledFrom: d.enabledFrom || null,
     updatedAt: d.updatedAt || null,
     updatedByUid: d.updatedByUid || null,
+    lastTest: d.lastTest || null, // the last TEST send (masked recipients only), see founderTestEmail.js
   };
 }
 
@@ -75,6 +76,7 @@ export async function updateFounderNotificationConfig({ enabled, recipients }, {
       enabledFrom: current.enabledFrom || null,
       updatedAt: now.toISOString(),
       updatedByUid: adminUid || null,
+      ...(current.lastTest ? { lastTest: current.lastTest } : {}),
     };
     if (next.enabled && next.recipients.length === 0) throw new Error('Add at least one recipient before switching notifications on');
     if (next.enabled && current.enabled !== true) next.enabledFrom = now.toISOString();

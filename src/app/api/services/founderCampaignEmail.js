@@ -27,10 +27,21 @@ export function brisbaneDateTime(iso) {
   return `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} ${String(parts.dayPeriod || '').toLowerCase()} AEST`;
 }
 
-export function founderEmailSubject({ kind, revenue }) {
-  return kind === 'paid'
+export const TEST_SUBJECT_PREFIX = '[TEST] ';
+
+export function founderEmailSubject({ kind, revenue, test = false }) {
+  const subject = kind === 'paid'
     ? `💰 Cha-ching! Another ${moneyShort(revenue)} Premarket campaign launched!`
     : '🚀 Another Premarket campaign launched!';
+  return test ? `${TEST_SUBJECT_PREFIX}${subject}` : subject;
+}
+
+function testBanner() {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;">
+  <tr><td bgcolor="#fef3c7" style="background-color:#fef3c7; border:2px dashed #d97706; border-radius:14px; padding:14px 16px; text-align:center;">
+    <p style="margin:0; font-family:${FONT}; font-size:13px; font-weight:800; color:#92400e; letter-spacing:1.2px;">TEST EMAIL</p>
+    <p style="margin:6px 0 0 0; font-family:${FONT}; font-size:13px; line-height:1.5; color:#92400e;">A sample founder notification with fictional details and sample figures. No campaign, charge, invoice or revenue was recorded.</p>
+  </td></tr></table>`;
 }
 
 function statTile(label, big, sub) {
@@ -46,7 +57,7 @@ function statsGrid(totals) {
   const row = (a, b) => `<tr>${a}${gap}${b}</tr>`;
   const plural = (n, one, many) => (n === 1 ? one : many);
   const t = totals.today; const m = totals.month;
-  return `<p class="t-ink" style="margin:30px 0 12px 0; font-family:${FONT}; font-size:12px; font-weight:700; color:${COLORS.ink}; text-transform:uppercase; letter-spacing:1.2px;">The scoreboard</p>
+  return `<p class="t-ink" style="margin:30px 0 12px 0; font-family:${FONT}; font-size:12px; font-weight:700; color:${COLORS.ink}; text-transform:uppercase; letter-spacing:1.2px;">The scoreboard${totals.sample ? ' (sample figures)' : ''}</p>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
     ${row(
     statTile('Today · revenue', money(t.revenue), `${t.paidCount} ${plural(t.paidCount, 'paid campaign', 'paid campaigns')}`),
@@ -94,9 +105,9 @@ export function buildFounderCampaignEmail(details) {
   const d = details;
   const paid = d.kind === 'paid';
   const subject = founderEmailSubject(d);
-  const previewText = paid
-    ? `+${money(d.revenue)} · ${d.address || 'New campaign'} · ${d.sellingAgent || ''}`.trim()
-    : `Complimentary campaign · ${d.address || 'New campaign'} · ${d.sellingAgent || ''}`.trim();
+  const previewText = `${d.test ? 'TEST · fictional details · ' : ''}${paid
+    ? `+${money(d.revenue)} · ${d.address || 'New campaign'} · ${d.sellingAgent || ''}`
+    : `Complimentary campaign · ${d.address || 'New campaign'} · ${d.sellingAgent || ''}`}`.trim();
 
   const rows = [
     ['Property', esc(d.address || 'Address not provided')],
@@ -110,6 +121,7 @@ export function buildFounderCampaignEmail(details) {
   const revenueNote = `Revenue is Premarket’s recorded wholesale charge. It is billed on the agency’s next invoice and is <strong>not cash received</strong> until it is paid in Xero.${d.cash ? ` Cash received to date (Xero): <strong>${esc(money(d.cash.received))}</strong> · still owed on sent invoices: <strong>${esc(money(d.cash.outstanding))}</strong>.` : ''} Complimentary campaigns are never counted as revenue.`;
 
   const bodyHTML = `
+    ${d.test ? testBanner() : ''}
     ${hero(d)}
     ${thumbnail(d.thumbnailUrl, d.address)}
     ${detailList(rows, paid ? 'New paid campaign' : 'New complimentary campaign')}

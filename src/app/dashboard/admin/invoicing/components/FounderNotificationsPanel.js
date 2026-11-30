@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bell, Save, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Bell, Save, Loader2, AlertTriangle, CheckCircle2, Send } from 'lucide-react';
 import { authFetch } from '../../../../utils/authFetch';
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
@@ -47,6 +47,25 @@ export default function FounderNotificationsPanel() {
     load();
   }
 
+  const [testing, setTesting] = useState(false);
+  async function sendTest() {
+    if (!confirm('Send ONE test email (fictional details, labelled TEST) to each saved recipient?')) return;
+    setTesting(true); setMessage(null);
+    const requestId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+    const res = await authFetch('/api/admin/founder-notifications/test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId }),
+    });
+    const out = await res.json().catch(() => ({}));
+    setTesting(false);
+    if (!res.ok) { setMessage({ tone: 'error', text: out.error || 'Could not send the test email' }); return; }
+    const accepted = (out.results || []).filter((r) => r.accepted).length;
+    setMessage({
+      tone: accepted === (out.results || []).length ? 'ok' : 'error',
+      text: `Test email accepted by the email provider for ${accepted} of ${(out.results || []).length} recipient(s). Check the inboxes (and spam).`,
+    });
+    load();
+  }
+
   const activity = data?.activity;
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
@@ -74,6 +93,15 @@ export default function FounderNotificationsPanel() {
             className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700 disabled:opacity-50">
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save
           </button>
+          <button onClick={sendTest} disabled={testing || !(data.recipients || []).length}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
+            {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />} Send test email
+          </button>
+          {data.lastTest && (
+            <p className="text-xs text-slate-500">
+              Last test {when(data.lastTest.at)}: {(data.lastTest.results || []).map((r) => `${r.recipient} ${r.accepted ? 'accepted' : `failed${r.error ? ` (${r.error})` : ''}`}`).join(' · ')}
+            </p>
+          )}
           {message && (
             <p className={`text-xs ${message.tone === 'error' ? 'text-red-600' : 'text-emerald-700'}`}>{message.text}</p>
           )}
