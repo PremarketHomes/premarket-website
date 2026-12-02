@@ -4,11 +4,12 @@ const clone = (v) => (v instanceof Date ? new Date(v.getTime()) : Array.isArray(
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const autoId = () => Array.from({ length: 20 }, () => ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]).join('');
 
-// where() support: '==' (exact, as before) and range comparisons ('>=', '>', '<=', '<') on numbers, strings and
+// where() support: '==' (exact, as before), 'in' (value in a list) and range comparisons ('>=', '>', '<=', '<') on numbers, strings and
 // Dates / Timestamp-likes (compared by milliseconds). A field that is missing never matches a range, as in Firestore.
 const comparable = (x) => (x instanceof Date ? x.getTime() : x && typeof x.toMillis === 'function' ? x.toMillis() : x);
 function matches(actual, op, expected) {
   if (op === '==') return actual === expected;
+  if (op === 'in') return Array.isArray(expected) && expected.includes(actual);
   const a = comparable(actual); const b = comparable(expected);
   if (a === undefined || a === null || typeof a !== typeof b) return false;
   if (op === '>=') return a >= b;
@@ -43,6 +44,7 @@ export function createFakeFirestore(seed = {}) {
   };
   const query = (coll, filters) => ({
     where: (field, op, value) => query(coll, [...filters, [field, op, value]]),
+    select: () => query(coll, filters), // field masks are not modelled: every field is returned
     get: async () => {
       const docs = [...store.keys()]
         .filter((k) => k.startsWith(`${coll}/`) && k.split('/').length === 2)
