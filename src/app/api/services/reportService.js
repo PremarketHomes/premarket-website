@@ -168,10 +168,6 @@ async function generateReportPDF(report) {
   const address = report.property.formattedAddress || report.property.address || '';
   const listingPrice = report.property.price;
 
-  let confidence = { label: 'Low' };
-  if (report.seriousCount > 1) confidence = { label: 'High' };
-  else if (report.seriousCount === 1) confidence = { label: 'Medium' };
-
   // Fetch logo
   let logoBuffer;
   try {
@@ -212,12 +208,7 @@ async function generateReportPDF(report) {
     if (listingPrice) {
       doc.fontSize(10).fillColor(grey).text('Listing Price');
       doc.fontSize(18).fillColor(dark).text(fmtMoney(parseFloat(String(listingPrice).replace(/[^0-9.]/g, '')) || 0));
-      doc.moveDown(0.5);
     }
-
-    // --- Confidence Score ---
-    doc.fontSize(10).fillColor(grey).text('Confidence Score');
-    doc.fontSize(16).fillColor(orange).text(confidence.label);
     doc.moveDown(1);
 
     // --- Section: Engagement ---
@@ -299,6 +290,7 @@ async function generateReportPDF(report) {
     doc.font('Helvetica');
 
     doc.y = r3 + rowH + 16;
+    doc.x = 50; // back to the left margin: the table's last cell left pdfkit at the Median Price column
 
     // --- Buyer Breakdown ---
     if (report.fhbCount > 0 || report.investorCount > 0) {
@@ -372,6 +364,7 @@ async function generateReportPDF(report) {
         doc.y = cardTop + cardH + 8;
       });
 
+      doc.x = 50;
       doc.moveDown(0.5);
     }
 
@@ -444,6 +437,7 @@ async function generateReportPDF(report) {
       doc.fontSize(8).fillColor(grey).text('Weekly median (weeks with 3 or more price opinions)', chartX + 8, legendY - 4);
 
       doc.y = legendY + 20;
+      doc.x = 50;
     }
 
     // --- Footer ---
@@ -462,10 +456,6 @@ async function generateReportPDF(report) {
 
 export async function gatherReport(email, propertyId, name) {
   const report = await buildReport(propertyId);
-
-  let confidence = { label: 'Low', color: '#EF4444' };
-  if (report.seriousCount > 1) confidence = { label: 'High', color: '#22C55E' };
-  else if (report.seriousCount === 1) confidence = { label: 'Medium', color: '#F97316' };
 
   const imgUrl = report.property.imageUrls?.[0] || '';
   const title = report.property.title || 'Untitled Property';
@@ -561,8 +551,6 @@ export async function gatherReport(email, propertyId, name) {
         </tr>
       </table>
       ${report.exclusionNotice ? `<p style="margin:0 0 20px; padding:10px 12px; font-size:13px; color:#9A3412; background:#FFF7ED; border:1px solid #FED7AA; border-radius:8px;"><strong>Note:</strong> ${escapeHtml(report.exclusionNotice)}</p>` : ''}
-
-      <h3 style="margin-top:20px; color:#111;">Confidence Score: <span style="color:${confidence.color};">${confidence.label}</span></h3>
 
       ${listingVsMedianHtml}
 

@@ -66,8 +66,8 @@ describe('buildMarketSummary', () => {
   };
 
   it('is deterministic and reads the scores directly', () => {
-    const a = buildMarketSummary({ phi, stats, confidence: { level: 'high', score: 90 } });
-    const b = buildMarketSummary({ phi, stats, confidence: { level: 'high', score: 90 } });
+    const a = buildMarketSummary({ phi, stats });
+    const b = buildMarketSummary({ phi, stats });
     expect(a).toBe(b);
     expect(a).toBe(
       'Market health is strong at 65/100.' +
@@ -79,13 +79,14 @@ describe('buildMarketSummary', () => {
   });
 
   it('flags weak price alignment', () => {
-    const text = buildMarketSummary({ phi: { ...phi, pvi: 25 }, stats, confidence: { level: 'medium', score: 60 } });
+    const text = buildMarketSummary({ phi: { ...phi, pvi: 25 }, stats });
     expect(text).toContain('Asking prices are not well aligned with buyer opinions (price alignment 25/100)');
   });
 
-  it('adds a caveat when data confidence is low', () => {
+  it('never mentions data confidence, even if a caller still passes it (Confidence Score removed from reports)', () => {
     const text = buildMarketSummary({ phi, stats, confidence: { level: 'low', score: 22 } });
-    expect(text).toContain('Data confidence is low (22/100), so treat these scores as indicative.');
+    expect(text).not.toMatch(/confidence/i);
+    expect(text).toBe(buildMarketSummary({ phi, stats }));
   });
 
   it('copes with missing or empty data without throwing', () => {

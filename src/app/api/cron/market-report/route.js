@@ -106,6 +106,7 @@ export async function GET(request) {
     // Compute PHI scores
     const weights = await getWeights(adminDb);
     const { phi } = computeAllPHI(properties, offers, likes, engagement, weights);
+    // Data-quality notes only (the "Data Warnings" box). Reports no longer show a confidence level or score.
     const confidence = computeConfidence(properties, offers, likes);
     const segments = segmentProperties(properties);
 
@@ -145,7 +146,6 @@ export async function GET(request) {
         newPropsYesterday,
         newOffersYesterday,
       },
-      confidence,
     });
 
     // Build email HTML
@@ -167,7 +167,6 @@ export async function GET(request) {
         <p style="margin:0 0 4px 0; font-size:12px; color:#94a3b8; text-transform:uppercase; letter-spacing:1px;">Overall Market Health</p>
         <p style="margin:0 0 4px 0; font-size:52px; font-weight:900; color:${mhiColor};">${mhiScore}</p>
         <p style="margin:0; font-size:14px; font-weight:600; color:${mhiColor};">${scoreLabel(mhiScore)}</p>
-        <p style="margin:8px 0 0 0; font-size:11px; color:#64748b;">Data confidence: ${confidence.level} (${confidence.score}/100)</p>
       </div>
 
       <!-- Market Summary -->
@@ -272,7 +271,6 @@ export async function GET(request) {
       errorDetails: errorDetails.length > 0 ? errorDetails : undefined,
       recipients,
       mhi: mhiScore,
-      confidence: confidence.level,
     });
   } catch (err) {
     console.error('Market report cron error:', err);
