@@ -21,6 +21,7 @@ import { brisbaneParts, isDeliveryWindow, nextDeliveryAt, FIRST_DELIVERY_DATE } 
 import { loadHphSnapshot } from './hphWeeklyData';
 import { computeHphWeeklyFigures } from './hphWeeklyFigures';
 import { buildHphWeeklyEmail } from './hphWeeklyEmail';
+import { resolveHeroImages, probeImage } from './hphWeeklyHero';
 import { getHphWeeklyConfig, reportOptions, isApprovedRecipient, maskEmail, recordFeatured, recordConfigField, CONFIG_PATH } from './hphWeeklyConfig';
 
 export const REPORTS_COLLECTION = 'hphWeeklyReports';
@@ -68,16 +69,17 @@ export function figuresSummary(f) {
     totals: f.totals,
     week: f.week,
     leaderboard: f.leaderboard.slice(0, 6).map((g) => ({ rank: g.rank, agent: g.agent, priceOpinions: g.priceOpinions, views: g.views, conversionPct: g.conversionPct, newThisWeek: g.newThisWeek })),
-    featured: f.featured.map((c) => ({ id: c.id, address: c.shortAddress, agent: c.agent, views: c.views, priceOpinions: c.priceOpinions, weekPriceOpinions: c.weekPriceOpinions, listedPrice: c.listedPrice, medianOpinion: c.medianOpinion })),
+    featured: f.featured.map((c) => ({ id: c.id, address: c.shortAddress, agent: c.agent, views: c.views, priceOpinions: c.priceOpinions, weekPriceOpinions: c.weekPriceOpinions, listedPrice: c.listedPrice, medianOpinion: c.medianOpinion, photo: c.hero ? c.hero.kind : 'none' })),
     flags: f.flags,
   };
 }
 
-/** Live data -> figures -> email. Reads only. */
-export async function buildReport({ now = new Date(), dateKey, test = false, config } = {}) {
+/** Live data -> figures -> hero photos (checked, never assumed) -> email. Reads only. */
+export async function buildReport({ now = new Date(), dateKey, test = false, config, probe = probeImage } = {}) {
   const cfg = config || await getHphWeeklyConfig();
   const snapshot = await loadHphSnapshot(adminDb, { now });
   const figures = computeHphWeeklyFigures(snapshot, reportOptions(cfg));
+  await resolveHeroImages(figures.featured, { probe });
   const email = buildHphWeeklyEmail(figures, { dateKey, test });
   return { email, figures };
 }

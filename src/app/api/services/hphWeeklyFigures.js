@@ -271,6 +271,7 @@ function caseStudyFacts(c) {
     firstName: String(c.agent || '').split(' ')[0] || 'The agent',
     createdAt: c.createdAt,
     imageUrl: c.property.imageUrl || null,
+    imageUrls: Array.isArray(c.property.imageUrls) ? c.property.imageUrls : (c.property.imageUrl ? [c.property.imageUrl] : []),
     views: c.views,
     statsViews: c.statsViews,
     priceOpinions: c.priceOpinions,

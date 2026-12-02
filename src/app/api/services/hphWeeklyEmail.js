@@ -6,7 +6,8 @@
 //   - the expired HPHNOVEMBER promotion is gone (no free campaign, no deadline badge, no "complimentary" section)
 //   - case studies are written only from measured facts (no claims about how a campaign was distributed, no sales
 //     outcomes, no testimonials); the screenshot images of edition 1 can't be captured automatically, so each case
-//     study shows the listing photo and its figures, speed and price insight as HTML
+//     study opens with a full-width 16:9 hero of its listing photo (hphWeeklyHero.js), then its figures, speed and
+//     price insight as HTML
 //   - the playbook encourages email AND SMS without claiming results it can't prove
 //   - an internal note appears at the top only when something needs the recipient's attention (e.g. fewer than two
 //     campaigns qualified as case studies)
@@ -58,8 +59,17 @@ const eyebrow = (t, color = C.greenText) => `<p style="margin:0 0 8px;font-famil
 const h2 = (t, color = C.ink) => `<h2 class="h2" style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:32px;font-weight:800;letter-spacing:-0.3px;color:${color};">${esc(t)}</h2>`;
 const para = (t, color = C.body, extra = '') => `<p style="margin:0 0 12px;font-family:${FONT};font-size:16px;line-height:24px;color:${color};${extra}">${t}</p>`;
 const section = (inner, { bg = C.white, pad = '36px 32px', cls = 'px' } = {}) => `<tr><td class="${cls}" bgcolor="${bg}" style="background:${bg};padding:${pad};">${inner}</td></tr>`;
-const logo = (l) => `<img src="${l.src}" width="${l.width}" height="${l.height}" alt="${esc(l.alt)}" style="display:block;border:0;outline:none;height:auto;max-width:${l.width}px;font-family:${FONT};font-size:14px;font-weight:700;color:#ffffff;">`;
-const photo = (src, alt) => `<img src="${esc(src)}" width="600" alt="${esc(alt)}" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;text-decoration:none;font-family:${FONT};font-size:13px;line-height:18px;color:${C.muted};">`;
+const logo = (l) => `<img src="${l.src}" width="${l.width}" height="${l.height}" alt="${esc(l.alt)}" style="display:block;border:0;outline:none;text-decoration:none;width:${l.width}px;height:auto;max-width:${l.width}px;-ms-interpolation-mode:bicubic;font-family:${FONT};font-size:14px;line-height:18px;font-weight:700;color:#ffffff;">`;
+
+// The case study's hero photo, full card width. A 16:9 hero carries its exact height so Outlook (which sizes images
+// from their attributes) can't distort it; phones scale it down through width:100%/height:auto. The navy cell behind
+// it keeps the alt text readable when a client blocks images.
+const resolvedPhoto = (f) => (f.hero !== undefined ? f.hero : f.imageUrl ? { src: f.imageUrl, width: 600, height: null, kind: 'original' } : null);
+function heroRow(f) {
+  const h = resolvedPhoto(f);
+  if (!h) return '';
+  return `<tr><td align="center" bgcolor="${C.navy}" style="padding:0;background:${C.navy};font-family:${FONT};font-size:15px;line-height:21px;font-weight:700;color:${C.white};"><img src="${esc(h.src)}" width="${h.width}"${h.height ? ` height="${h.height}"` : ''} alt="${esc(`Listing photo: ${f.shortAddress}`)}" style="display:block;width:100%;max-width:${h.width}px;height:auto;border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;font-family:${FONT};font-size:15px;line-height:21px;font-weight:700;color:${C.white};"></td></tr>`;
+}
 
 // Three equal stat tiles in ONE table row (so they share a height); they stay in a row on phones.
 function statRow(stats, { onNavy = false } = {}) {
@@ -137,7 +147,9 @@ function leaderboard(X) {
   const rows = full.map((g, i) => {
     const [ring, tint, medal] = MEDALS[i] || [C.line, C.white, null];
     const badge = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="34" height="34" align="center" valign="middle" bgcolor="${medal ? ring : C.white}" style="width:34px;height:34px;border-radius:17px;background:${medal ? ring : C.white};border:${medal ? 'none' : `2px solid ${C.line}`};font-family:${FONT};font-size:16px;line-height:34px;font-weight:800;color:${medal ? C.white : C.muted};text-align:center;"${medal ? ` title="${medal}"` : ''}>${g.rank}</td></tr></table>`;
-    const cell = (inner, align = 'right', extra = '') => `<td class="lbcell" align="${align}" valign="middle" style="padding:12px 6px;border-top:1px solid ${i === 0 ? 'transparent' : C.line};${extra}">${inner}</td>`;
+    // 5px inline (phones get 4px from the stylesheet): keeps a long name + suburb inside a 390px phone even when a
+    // forward strips the stylesheet.
+    const cell = (inner, align = 'right', extra = '') => `<td class="lbcell" align="${align}" valign="middle" style="padding:12px 5px;border-top:1px solid ${i === 0 ? 'transparent' : C.line};${extra}">${inner}</td>`;
     const big = (t, color = C.navy) => `<span class="lbnum" style="font-family:${FONT};font-size:${i < 3 ? 24 : 20}px;line-height:26px;font-weight:800;color:${color};">${t}</span>`;
     const small = (t) => `<span class="lbsmall" style="font-family:${FONT};font-size:15px;line-height:20px;font-weight:700;color:${C.body};">${t}</span>`;
     return `<tr bgcolor="${tint}" style="background:${tint};">
@@ -293,9 +305,10 @@ function priceCard(f) {
 function caseStudy(f, i, heading) {
   const speed = speedLine(f);
   return `${section(eyebrow(`CASE STUDY ${i + 1} · ${f.suburb.toUpperCase()}`), { pad: '34px 32px 0' })}
-  ${f.imageUrl ? `<tr><td style="padding:0;">${photo(f.imageUrl, `${f.shortAddress}: listing photo`)}</td></tr>` : ''}
+  ${heroRow(f)}
   ${section(`
-    <p style="margin:0 0 14px;font-family:${FONT};font-size:13px;line-height:18px;color:${C.muted};">${esc(f.shortAddress)} &nbsp;·&nbsp; ${esc(f.agent)}, Harcourts Property Hub</p>
+    <p style="margin:0 0 4px;font-family:${FONT};font-size:20px;line-height:26px;font-weight:800;color:${C.navy};">${esc(f.shortAddress)}</p>
+    <p style="margin:0 0 18px;font-family:${FONT};font-size:14px;line-height:20px;color:${C.muted};">${esc(f.agent)} &nbsp;·&nbsp; Harcourts Property Hub</p>
     ${h2(heading)}
     ${para(esc(copyFor(f)))}
     <div style="height:8px;line-height:8px;font-size:0;">&nbsp;</div>

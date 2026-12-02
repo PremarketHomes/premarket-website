@@ -18,10 +18,8 @@ export function toIso(t) {
 
 const chunks = (list) => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
 const sel = (q, fields) => (typeof q.select === 'function' ? q.select(...fields) : q);
-const httpsImage = (urls) => {
-  const u = Array.isArray(urls) ? urls.find((x) => typeof x === 'string' && /^https:\/\/[^\s"'<>]+$/.test(x)) : null;
-  return u || null;
-};
+// The listing's photos in order (primary first), https only; the first few are kept as hero fallbacks.
+const httpsImages = (urls, max = 3) => (Array.isArray(urls) ? urls.filter((x) => typeof x === 'string' && /^https:\/\/[^\s"'<>]+$/.test(x)).slice(0, max) : []);
 
 export async function loadHphSnapshot(db, { now = new Date(), officeId = HPH_OFFICE_ID } = {}) {
   const snapshotAt = new Date(now).toISOString();
@@ -51,7 +49,8 @@ export async function loadHphSnapshot(db, { now = new Date(), officeId = HPH_OFF
         price: p.price ?? null, toPrice: p.toPrice ?? null, showPriceRange: p.showPriceRange === true, priceGuide: p.priceGuide ?? null,
         priceEstimate: p.propertyJob?.price_estimate || null, statsViews: p.stats?.views ?? null, createdAt: toIso(p.createdAt),
         hidden: p.hidden === true, testCampaign: p.testCampaign === true, agentId: p.agentId || null, agentName: p.agentName || null,
-        imageUrl: httpsImage(p.imageUrls),
+        imageUrl: httpsImages(p.imageUrls)[0] || null,
+        imageUrls: httpsImages(p.imageUrls),
       });
     }
   }
