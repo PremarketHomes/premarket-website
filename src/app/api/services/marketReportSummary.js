@@ -36,10 +36,9 @@ function count(value, singular, pluralWord = `${singular}s`) {
  * @param {object} input.phi - PHI scores (0-100) keyed bdi, smi, pvi, mhi, evs, bqi, fpi, sdb
  * @param {object} input.stats - totalProperties, publicProperties, totalOffers, seriousOffers,
  *   totalLikes, newPropsYesterday, newOffersYesterday
- * @param {object} [input.confidence] - { level, score } from computeConfidence
- * @returns {string} 3-4 sentences, no HTML
+ * @returns {string} 3-4 sentences, no HTML. Never mentions a data confidence level or score: reports no longer show one.
  */
-export function buildMarketSummary({ phi = {}, stats = {}, confidence = {} } = {}) {
+export function buildMarketSummary({ phi = {}, stats = {} } = {}) {
   const mhi = score(phi.mhi);
   const sentences = [`Market health is ${band(mhi)} at ${mhi}/100.`];
 
@@ -64,9 +63,7 @@ export function buildMarketSummary({ phi = {}, stats = {}, confidence = {} } = {
   );
 
   const pvi = score(phi.pvi);
-  if (String(confidence.level || '').toLowerCase() === 'low') {
-    sentences.push(`Data confidence is low (${score(confidence.score)}/100), so treat these scores as indicative.`);
-  } else if (pvi < 40) {
+  if (pvi < 40) {
     sentences.push(`Asking prices are not well aligned with buyer opinions (price alignment ${pvi}/100), so price guidance is worth reviewing.`);
   } else if (pvi >= 70) {
     sentences.push(`Asking prices are well aligned with buyer opinions (price alignment ${pvi}/100).`);
