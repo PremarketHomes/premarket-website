@@ -135,10 +135,21 @@ async function figuresFor(db = seed(), opts = OPTS, now = NOW) {
   return figs.computeHphWeeklyFigures(await data.loadHphSnapshot(db, { now }), opts);
 }
 
+// No network in unit tests: every photo check while building the report answers from this stub.
+const imageOk = () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+const fetchMock = vi.fn(async () => imageOk());
+
 beforeEach(() => {
   sendEmail.mockReset();
   sendEmail.mockResolvedValue({ data: { id: 're_123' } });
   fakeDb = seed({ config: { enabled: true, recipient: APPROVED } });
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async () => imageOk());
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.CRON_SECRET;
 });
 
 /* ───────────────────────── Brisbane time ───────────────────────── */
@@ -312,6 +323,46 @@ describe('email', () => {
     expect(forwarded).toMatch(/class="pricebig" style="[^"]*font-size:22px/);
   });
 
+  it('opens each case study with a full-width 16:9 hero, sized for Outlook, scaled on phones, readable when images are blocked', async () => {
+    const f = await figuresFor();
+    const hero = 'https://premarket.homes/api/email-image/hero?src=x&sig=y';
+    f.featured[0].hero = { src: hero, width: 600, height: 338, kind: 'hero' };
+    f.featured[1].hero = null; // no photo could be fetched: shown without one, nothing broken
+    const e = tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-03' });
+    const tags = imgs(e.html);
+    expect(tags.length).toBe(3); // 2 logos + 1 hero
+    const h = tags.find((t) => t.includes('/api/email-image/hero'));
+    expect(h).toMatch(/\bwidth="600" height="338"/);
+    expect(h).toContain('style="display:block;width:100%;max-width:600px;height:auto;');
+    expect(h).toContain(`alt="Listing photo: ${f.featured[0].shortAddress}"`);
+    expect(h).toMatch(/color:#ffffff/); // alt text on the navy cell
+    expect(e.html).toMatch(/<td align="center" bgcolor="#001f49" style="padding:0;background:#001f49;[^"]*"><img src="https:\/\/premarket\.homes\/api\/email-image\/hero/);
+    // the hero sits above the case study's statistics
+    const i1 = e.html.indexOf(hero.replace(/&/g, '&amp;')); // attribute-escaped in the HTML
+    expect(i1).toBeGreaterThan(-1);
+    expect(i1).toBeLessThan(e.html.indexOf('Anonymous price opinions'));
+    // the case study without a photo still renders in full
+    expect(e.html).toContain(f.featured[1].shortAddress);
+    expect(e.html.split('Anonymous price opinions').length - 1).toBe(2);
+    // the original photo as uploaded (fallback) keeps its own proportions: no forced height
+    f.featured[0].hero = { src: 'https://premarketvideos.b-cdn.net/p1.jpg', width: 600, height: null, kind: 'original' };
+    const o = imgs(tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-03' }).html).find((t) => t.includes('p1.jpg'));
+    expect(o).toMatch(/\bwidth="600"/);
+    expect(o).not.toMatch(/\bheight="/);
+  });
+
+  it('keeps both logos as hosted https PNGs at their original proportions, with alt text', async () => {
+    const e = tpl.buildHphWeeklyEmail(await figuresFor(), { dateKey: '2026-12-03' });
+    const tags = imgs(e.html).filter((t) => /logo|brand/.test(t));
+    expect(tags).toHaveLength(2);
+    expect(tags[0]).toContain('src="https://premarket.homes/brand/premarket-on-dark.png" width="150" height="27" alt="Premarket"');
+    expect(tags[1]).toContain('src="https://premarket.homes/offices/hph/logo-white.png" width="98" height="44" alt="Harcourts Property Hub"');
+    // source files: 900x163 and 390x174, so the displayed sizes keep their proportions to within a pixel
+    expect(Math.abs(150 * 163 / 900 - 27)).toBeLessThan(1);
+    expect(Math.abs(98 * 174 / 390 - 44)).toBeLessThan(1);
+    for (const t of tags) expect(t).toMatch(/-ms-interpolation-mode:bicubic;.*color:#ffffff/);
+  });
+
   it('shows the price comparison exactly like the vendor report and discloses slider limits', async () => {
     const e = tpl.buildHphWeeklyEmail(await figuresFor(), { dateKey: '2026-12-03' });
     expect(e.html).toContain('$1,000,000');
@@ -414,6 +465,12 @@ describe('scheduled delivery', () => {
     expect(fakeDb._get('adminConfig/hphWeeklyReport').featuredHistory).toEqual(rep.featuredIds);
     expect(fakeDb._get('adminConfig/founderNotifications')).toEqual({ enabled: true, recipients: ['founder@example.com'] });
     expect(state()).toEqual(before);
+    // the photo checks only read images; without a signing key the original listing photo is used
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(url).toMatch(/^https:\/\//);
+      expect(init?.method || 'GET').toBe('GET');
+    }
+    expect(rep.figures.featured.map((c) => c.photo)).toEqual(['original', 'none']);
     // the later runs in the same hour do nothing
     for (const at of ['2026-12-02T22:15:00Z', '2026-12-02T22:30:00Z', '2026-12-02T22:45:00Z']) {
       expect(await del.runScheduledDelivery({ now: new Date(at), sleep: noSleep })).toMatchObject({ status: 'skipped', reason: 'sent' });
@@ -536,5 +593,42 @@ describe('routes', () => {
       expect(await res.json()).toMatchObject({ success: true, status: 'skipped', reason: 'outside-delivery-window' });
     } finally { vi.useRealTimers(); }
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+/* ───────────────────────── hero photos in the delivered report ───────────────────────── */
+describe('hero photos in the delivered report', () => {
+  it('stores and sends the signed 16:9 hero when it is available, and the same email on a retry', async () => {
+    process.env.CRON_SECRET = 'unit-test-secret';
+    const r = await del.runScheduledDelivery({ now: NOW, sleep: noSleep });
+    expect(r).toMatchObject({ status: 'sent' });
+    const [m] = sendEmail.mock.calls[0];
+    expect(m.html).toContain('https://premarket.homes/api/email-image/hero?src=https%3A%2F%2Fpremarketvideos.b-cdn.net%2Fp1.jpg&amp;sig=');
+    expect(m.html).toMatch(/hero\?src=[^"]+" width="600" height="338"/);
+    const rep = fakeDb._get('hphWeeklyReports/2026-12-03');
+    expect(rep.html).toBe(m.html);
+    expect(rep.figures.featured.map((c) => c.photo)).toEqual(['hero', 'none']);
+    // the hero was warmed through the route while building (GET), before anything was sent
+    expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('https://premarket.homes/api/email-image/hero?'))).toBe(true);
+  });
+
+  it('still sends a complete report when no photo can be fetched at all', async () => {
+    process.env.CRON_SECRET = 'unit-test-secret';
+    fetchMock.mockImplementation(async () => { throw new Error('network down'); });
+    const r = await del.runScheduledDelivery({ now: NOW, sleep: noSleep });
+    expect(r).toMatchObject({ status: 'sent', attempts: 1 });
+    const [m] = sendEmail.mock.calls[0];
+    expect([...m.html.matchAll(/<img\b[^>]*>/g)]).toHaveLength(2); // the logos only
+    expect(m.html.split('Anonymous price opinions').length - 1).toBe(2);
+    expect(fakeDb._get('hphWeeklyReports/2026-12-03').figures.featured.map((c) => c.photo)).toEqual(['none', 'none']);
+  });
+
+  it('the preview shows the hero too, and still writes nothing', async () => {
+    process.env.CRON_SECRET = 'unit-test-secret';
+    const before = JSON.stringify([...fakeDb._store.entries()]);
+    const p = await del.previewReport({ now: new Date('2026-12-02T07:00:00Z') });
+    expect(p.html).toContain('/api/email-image/hero?src=');
+    expect(JSON.stringify([...fakeDb._store.entries()])).toBe(before);
+    expect(fakeDb._get('hphWeeklyReports/2026-12-03')).toBeUndefined();
   });
 });
