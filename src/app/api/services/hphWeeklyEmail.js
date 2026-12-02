@@ -140,41 +140,58 @@ function header(X) {
   </td></tr>`;
 }
 
+// The leaderboard has to survive being forwarded. A forward drops the <style> block (its classes and media queries go
+// with it), and Outlook on iPhone also lets words break anywhere: the old fixed-width number columns then left the
+// agent column about 40px wide, wrapping names every few letters. So everything the table needs on a phone is inline:
+//  - names and suburbs break only between words, whatever the forwarding app does (word-break:normal);
+//  - numbers and column labels never wrap (white-space:nowrap);
+//  - the rank column keeps its fixed 52px (the badge is a fixed size); the three number columns have percentage
+//    widths, so on a phone they shrink to their contents and the agent column takes the rest, while on desktop
+//    (Outlook for Windows included) they come out at the original widths;
+//  - inline paddings are the tight phone values, and the rows sit 12px from the card edge instead of 32px.
+// The stylesheet, which the email keeps until someone forwards it, puts back the original spacing exactly (.lb* rules).
+const WORDS = 'word-break:normal;overflow-wrap:break-word;word-wrap:break-word;';
 function leaderboard(X) {
   const full = X.F.leaderboard.slice(0, 6);
   const leader = full[0];
-  const th = (t, align = 'right', w = '') => `<th align="${align}" ${w ? `width="${w}"` : ''} style="padding:0 6px 8px;font-family:${FONT};font-size:10px;line-height:13px;font-weight:700;letter-spacing:1.2px;color:${C.muted};text-align:${align};">${t}</th>`;
+  // widths go in both the attribute and the style: some forwarders drop one or the other
+  const th = (t, align, w = '', cls = '') => `<th class="lbth${cls}" align="${align}" ${w ? `width="${w}"` : ''} style="${w ? `width:${w.endsWith('%') ? w : `${w}px`};` : ''}padding:0 4px 8px;font-family:${FONT};font-size:10px;line-height:13px;font-weight:700;letter-spacing:0.5px;color:${C.muted};text-align:${align};white-space:nowrap;">${t}</th>`;
   const rows = full.map((g, i) => {
     const [ring, tint, medal] = MEDALS[i] || [C.line, C.white, null];
-    const badge = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="34" height="34" align="center" valign="middle" bgcolor="${medal ? ring : C.white}" style="width:34px;height:34px;border-radius:17px;background:${medal ? ring : C.white};border:${medal ? 'none' : `2px solid ${C.line}`};font-family:${FONT};font-size:16px;line-height:34px;font-weight:800;color:${medal ? C.white : C.muted};text-align:center;"${medal ? ` title="${medal}"` : ''}>${g.rank}</td></tr></table>`;
-    // 5px inline (phones get 4px from the stylesheet): keeps a long name + suburb inside a 390px phone even when a
-    // forward strips the stylesheet.
-    const cell = (inner, align = 'right', extra = '') => `<td class="lbcell" align="${align}" valign="middle" style="padding:12px 5px;border-top:1px solid ${i === 0 ? 'transparent' : C.line};${extra}">${inner}</td>`;
-    const big = (t, color = C.navy) => `<span class="lbnum" style="font-family:${FONT};font-size:${i < 3 ? 24 : 20}px;line-height:26px;font-weight:800;color:${color};">${t}</span>`;
-    const small = (t) => `<span class="lbsmall" style="font-family:${FONT};font-size:15px;line-height:20px;font-weight:700;color:${C.body};">${t}</span>`;
+    const badge = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="34" height="34" align="center" valign="middle" bgcolor="${medal ? ring : C.white}" style="width:34px;height:34px;border-radius:17px;background:${medal ? ring : C.white};border:${medal ? 'none' : `2px solid ${C.line}`};font-family:${FONT};font-size:16px;line-height:34px;font-weight:800;color:${medal ? C.white : C.muted};text-align:center;white-space:nowrap;"${medal ? ` title="${medal}"` : ''}>${g.rank}</td></tr></table>`;
+    const cell = (inner, align, extra = '', cls = '') => `<td class="lbcell${cls}" align="${align}" valign="middle" style="padding:12px 4px;border-top:1px solid ${i === 0 ? 'transparent' : C.line};${extra}">${inner}</td>`;
+    const big = (t, color = C.navy) => `<span class="lbnum" style="font-family:${FONT};font-size:${i < 3 ? 24 : 20}px;line-height:26px;font-weight:800;color:${color};white-space:nowrap;">${t}</span>`;
+    const small = (t) => `<span class="lbsmall" style="font-family:${FONT};font-size:15px;line-height:20px;font-weight:700;color:${C.body};white-space:nowrap;">${t}</span>`;
     return `<tr bgcolor="${tint}" style="background:${tint};">
-      ${cell(badge, 'left', `padding-left:10px;${medal ? `border-left:4px solid ${ring};` : 'border-left:4px solid transparent;'}`)}
-      ${cell(`<div class="lbname" style="font-family:${FONT};font-size:16px;line-height:20px;font-weight:800;color:${C.ink};">${esc(g.agent)}${g.newThisWeek ? NEW_BADGE : ''}</div>
-              <div class="lbaddr" style="font-family:${FONT};font-size:12px;line-height:16px;color:${C.muted};">${esc(g.campaigns.join(' · '))}</div>`, 'left')}
-      ${cell(big(int(g.priceOpinions)))}
-      ${cell(small(int(g.views)))}
-      ${cell(small(pct(g.conversionPct)), 'right', 'padding-right:12px;')}
+      ${cell(badge, 'left', `padding-left:6px;${medal ? `border-left:4px solid ${ring};` : 'border-left:4px solid transparent;'}`, ' lbrank')}
+      ${cell(`<div class="lbname" style="font-family:${FONT};font-size:16px;line-height:20px;font-weight:800;color:${C.ink};${WORDS}">${esc(g.agent)}${g.newThisWeek ? NEW_BADGE : ''}</div>
+              <div class="lbaddr" style="font-family:${FONT};font-size:12px;line-height:16px;color:${C.muted};${WORDS}">${esc(g.campaigns.join(' · '))}</div>`, 'left', WORDS)}
+      ${cell(big(int(g.priceOpinions)), 'right', 'white-space:nowrap;')}
+      ${cell(small(int(g.views)), 'right', 'white-space:nowrap;')}
+      ${cell(small(pct(g.conversionPct)), 'right', 'padding-right:8px;white-space:nowrap;', ' lbconv')}
     </tr>`;
   }).join('');
-  return section(`
+  const intro = `
     ${eyebrow('THE LEADERBOARD · SINCE LAUNCH')}
     ${h2('Who’s leading HPH since launch')}
     ${leader ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;"><tr>
       <td bgcolor="${C.navy}" style="background:${C.navy};border-radius:12px;padding:14px 18px;">
         <p style="margin:0;font-family:${FONT};font-size:12px;line-height:16px;font-weight:700;letter-spacing:2px;color:${C.gold};">🏆 LEADING SINCE LAUNCH</p>
         <p style="margin:4px 0 0;font-family:${FONT};font-size:20px;line-height:26px;font-weight:800;color:${C.white};">${esc(leader.agent)} <span style="font-weight:400;color:${C.sky};">· ${plural(leader.priceOpinions, 'anonymous price opinion', 'anonymous price opinions')}</span></p>
-      </td></tr></table>` : ''}
-    ${rows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
-      <tr>${th('RANK', 'left', '52')}${th('AGENT', 'left')}${th('PRICE<br>OPINIONS', 'right', '70')}${th('VIEWS', 'right', '58')}${th('CONV.', 'right', '64')}</tr>
+      </td></tr></table>` : ''}`;
+  const footnote = `<p style="margin:14px 0 0;font-family:${FONT};font-size:12px;line-height:17px;color:${C.muted};">Ranked by anonymous price opinions ${esc(X.periodLabel)}, then by conversion. Views are buyer page views in the same period; conversion = price opinions ÷ views. Interest registrations without a price are not counted as price opinions. Test campaigns and internal test submissions are excluded. Agents with more than one campaign are combined.</p>`;
+  if (!rows) return section(`${intro}${para('The leaderboard fills up as soon as the first price opinions arrive.')}${footnote}`);
+  // The rows get a band of their own so they can sit nearer the card edge than the text. Outlook for Windows ignores
+  // media queries, so it is given the original 32px directly.
+  return `${section(intro, { pad: '36px 32px 0' })}
+<!--[if mso]><tr><td bgcolor="${C.white}" style="background:${C.white};padding:0 32px;"><![endif]-->
+<!--[if !mso]><!--><tr><td class="lbpad" bgcolor="${C.white}" style="background:${C.white};padding:0 12px;"><!--<![endif]-->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+      <tr>${th('RANK', 'left', '52', ' lbw52')}${th('AGENT', 'left')}${th('PRICE<br>OPINIONS', 'right', '15%', ' lbw70')}${th('VIEWS', 'right', '13%', ' lbw58')}${th('CONV.', 'right', '14%', ' lbw64')}</tr>
       ${rows}
-    </table>` : para('The leaderboard fills up as soon as the first price opinions arrive.')}
-    <p style="margin:14px 0 0;font-family:${FONT};font-size:12px;line-height:17px;color:${C.muted};">Ranked by anonymous price opinions ${esc(X.periodLabel)}, then by conversion. Views are buyer page views in the same period; conversion = price opinions ÷ views. Interest registrations without a price are not counted as price opinions. Test campaigns and internal test submissions are excluded. Agents with more than one campaign are combined.</p>
-  `);
+    </table>
+</td></tr>
+${section(footnote, { pad: '0 32px 36px' })}`;
 }
 
 // A shoutout to everyone getting started. Deliberately names, ranks and counts NO individual agents outside the Top 6:
@@ -416,8 +433,22 @@ function htmlDocument(X, subject) {
   img{-ms-interpolation-mode:bicubic;}
   a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;}
   /* Prices are 22px inline so they fit a phone even when a forward strips this block; desktop clients get edition 1's 27px. */
-  @media only screen and (min-width:621px){ .pricebig{font-size:27px!important;line-height:32px!important;} }
+  /* Leaderboard (.lb*): its inline values are the forward-proof ones (see leaderboard()). The rules below put back the
+     original spacing and column widths in the email as sent. They live ONLY inside media queries, because some
+     forwarding editors (Outlook on the web's, for one) copy plain stylesheet rules into inline styles but skip media
+     queries: a plain rule here would carry the old fixed widths into every forwarded copy. */
+  @media only screen and (min-width:621px){
+    .pricebig{font-size:27px!important;line-height:32px!important;}
+    .lbth{padding-left:6px!important;padding-right:6px!important;letter-spacing:1.2px!important;}
+    .lbcell{padding-left:5px!important;padding-right:5px!important;}
+    .lbrank{padding-left:10px!important;}
+    .lbconv{padding-right:12px!important;}
+    .lbpad{padding-left:32px!important;padding-right:32px!important;}
+    .lbw52{width:52px!important;} .lbw70{width:70px!important;} .lbw58{width:58px!important;} .lbw64{width:64px!important;}
+  }
   @media only screen and (max-width:620px){
+    .lbth{padding-left:6px!important;padding-right:6px!important;letter-spacing:1.2px!important;}
+    .lbw52{width:52px!important;} .lbw70{width:70px!important;} .lbw58{width:58px!important;} .lbw64{width:64px!important;}
     .px{padding-left:18px!important;padding-right:18px!important;}
     .h1{font-size:33px!important;line-height:36px!important;}
     .headline{font-size:25px!important;line-height:30px!important;}
@@ -431,6 +462,7 @@ function htmlDocument(X, subject) {
     .stackcell{display:block!important;width:100%!important;padding-right:0!important;}
     .lbaddr{display:none!important;}
     .lbcell{padding-left:4px!important;padding-right:4px!important;}
+    .lbpad{padding-left:18px!important;padding-right:18px!important;}
   }
 </style>
 </head>

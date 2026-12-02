@@ -323,6 +323,50 @@ describe('email', () => {
     expect(forwarded).toMatch(/class="pricebig" style="[^"]*font-size:22px/);
   });
 
+  it('keeps the leaderboard readable when forwarded, and the email as sent unchanged', async () => {
+    const e = tpl.buildHphWeeklyEmail(await figuresFor(), { dateKey: '2026-12-03' });
+    const css = e.html.match(/<style>([\s\S]*?)<\/style>/)[1];
+    // Some forwarding editors (Outlook on the web's roosterjs) copy plain stylesheet rules inline but skip media
+    // queries, so a plain .lb* rule would carry the old fixed widths into the forwarded copy.
+    let plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (let i = plain.indexOf('@media'); i !== -1; i = plain.indexOf('@media')) {
+      let depth = 0; let j = plain.indexOf('{', i);
+      for (; j < plain.length; j++) { if (plain[j] === '{') depth++; if (plain[j] === '}' && --depth === 0) break; }
+      plain = plain.slice(0, i) + plain.slice(j + 1);
+    }
+    expect(plain).not.toMatch(/\.lb/);
+    // ...while the media queries put the original widths and spacing back in the email as sent (desktop and phone)
+    const [desktop, phone] = [css.match(/min-width:621px\)\{([\s\S]*?)\n {2}\}/)[1], css.match(/max-width:620px\)\{([\s\S]*?)\n {2}\}/)[1]];
+    for (const block of [desktop, phone]) {
+      for (const w of [52, 70, 58, 64]) expect(block).toContain(`.lbw${w}{width:${w}px!important;}`);
+      expect(block).toContain('.lbth{padding-left:6px!important;padding-right:6px!important;letter-spacing:1.2px!important;}');
+    }
+    expect(desktop).toContain('.lbpad{padding-left:32px!important;padding-right:32px!important;}');
+    expect(phone).toContain('.lbpad{padding-left:18px!important;padding-right:18px!important;}');
+    expect(phone).toContain('.lbaddr{display:none!important;}');
+
+    // A forwarded copy: no stylesheet, no classes, no Outlook-only comments
+    const fwd = e.html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<!--\[if mso\]>[\s\S]*?<!\[endif\]-->/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/ class="[^"]*"/g, '');
+    const board = fwd.slice(fwd.indexOf('>RANK</th>') - 400, fwd.indexOf('Ranked by anonymous price opinions'));
+    const ths = [...board.matchAll(/<th\b[^>]*>/g)].map((m) => m[0]);
+    expect(ths).toHaveLength(5);
+    // rank keeps its fixed width (the badge is fixed); the agent column has none; the number columns are percentages,
+    // in the attribute and the style, so they shrink to their contents on a phone and the agent column takes the rest
+    expect(ths[0]).toMatch(/width="52"[^>]*style="width:52px;/);
+    expect(ths[1]).not.toMatch(/width/);
+    ['15%', '13%', '14%'].forEach((w, i) => expect(ths[i + 2]).toMatch(new RegExp(`width="${w}"[^>]*style="width:${w};`)));
+    expect(board).not.toMatch(/width="(70|58|64)"/);
+    for (const t of ths) expect(t).toContain('white-space:nowrap;');
+    // names and suburbs only break between words, whatever word-break the forwarding app applies
+    const agentCells = [...board.matchAll(/<td align="left" valign="middle" style="[^"]*">\s*<div style="([^"]*)">([^<]+)/g)];
+    expect(agentCells.map((m) => m[2].trim())).toEqual(['Ava Agent', 'Ben Broker', 'Cat Seller', 'Dan Fourth', 'Eve Fifth', 'Fay Sixth']);
+    for (const m of agentCells) expect(m[0]).toMatch(/word-break:normal;overflow-wrap:break-word;word-wrap:break-word;">\s*<div style="[^"]*word-break:normal;overflow-wrap:break-word;/);
+    // numbers never wrap; the rows sit 12px from the card edge (Outlook for Windows gets the original 32px)
+    expect((board.match(/<td align="right" valign="middle" style="[^"]*white-space:nowrap;/g) || []).length).toBe(18);
+    expect(fwd).toMatch(/<tr><td bgcolor="#ffffff" style="background:#ffffff;padding:0 12px;">\s*<table role="presentation" width="100%"[^>]*>\s*<tr><th/);
+    expect(e.html).toMatch(/<!--\[if mso\]><tr><td bgcolor="#ffffff" style="background:#ffffff;padding:0 32px;"><!\[endif\]-->/);
+  });
+
   it('opens each case study with a full-width 16:9 hero, sized for Outlook, scaled on phones, readable when images are blocked', async () => {
     const f = await figuresFor();
     const hero = 'https://premarket.homes/api/email-image/hero?src=x&sig=y';
