@@ -131,6 +131,9 @@ describe('vendor Send Report: no Confidence Score in the email or the PDF', () =
     if (name === 'substantial') {
       expect(html).toContain('Opinion Timeline');
       expect(text).toContain('Price Opinion Timeline (weekly median)');
+      // Sections after the Price Intelligence table start at the left margin again, so this line is not squeezed
+      // into the Median Price column and wrapped.
+      expect(text).toMatch(/^First Home Buyers: \d+ +Investors: \d+$/m);
     }
   });
 

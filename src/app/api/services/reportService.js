@@ -290,6 +290,7 @@ async function generateReportPDF(report) {
     doc.font('Helvetica');
 
     doc.y = r3 + rowH + 16;
+    doc.x = 50; // back to the left margin: the table's last cell left pdfkit at the Median Price column
 
     // --- Buyer Breakdown ---
     if (report.fhbCount > 0 || report.investorCount > 0) {
@@ -363,6 +364,7 @@ async function generateReportPDF(report) {
         doc.y = cardTop + cardH + 8;
       });
 
+      doc.x = 50;
       doc.moveDown(0.5);
     }
 
@@ -435,6 +437,7 @@ async function generateReportPDF(report) {
       doc.fontSize(8).fillColor(grey).text('Weekly median (weeks with 3 or more price opinions)', chartX + 8, legendY - 4);
 
       doc.y = legendY + 20;
+      doc.x = 50;
     }
 
     // --- Footer ---
