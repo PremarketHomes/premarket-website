@@ -1,22 +1,22 @@
 import { NextResponse } from 'next/server';
 import { verifyAdmin } from '../../middleware/auth';
 import { getHphWeeklyConfig, updateHphWeeklyConfig, publicConfig, HphWeeklyConfigError } from '../../services/hphWeeklyConfig';
-import { getDeliveryActivity } from '../../services/hphWeeklyDelivery';
+import { getDeliveryActivity, getCopyActivity } from '../../services/hphWeeklyDelivery';
 import { nextDeliveryAt, FIRST_DELIVERY_DATE } from '../../services/hphWeeklyTime';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 /**
  * GET /api/admin/hph-weekly-report — SUPER-ADMIN ONLY. The weekly HPH report's switch, masked recipient, next
- * delivery time, last test and recent deliveries. The recipient address itself is never returned.
+ * delivery time, last test, recent deliveries and recent manual copies. The recipient address itself is never returned.
  */
 export async function GET(request) {
   const auth = await verifyAdmin(request);
   if (!auth.authenticated) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: NO_STORE });
   try {
-    const [config, deliveries] = await Promise.all([getHphWeeklyConfig(), getDeliveryActivity()]);
+    const [config, deliveries, copies] = await Promise.all([getHphWeeklyConfig(), getDeliveryActivity(), getCopyActivity().catch(() => [])]);
     const next = nextDeliveryAt(new Date());
-    return NextResponse.json({ ...publicConfig(config), nextDeliveryAt: next ? next.toISOString() : null, firstDeliveryDate: FIRST_DELIVERY_DATE, deliveries }, { headers: NO_STORE });
+    return NextResponse.json({ ...publicConfig(config), nextDeliveryAt: next ? next.toISOString() : null, firstDeliveryDate: FIRST_DELIVERY_DATE, deliveries, copies }, { headers: NO_STORE });
   } catch (err) {
     console.error('HPH weekly report GET error:', err?.message);
     return NextResponse.json({ error: 'Could not load the weekly report settings' }, { status: 500, headers: NO_STORE });
