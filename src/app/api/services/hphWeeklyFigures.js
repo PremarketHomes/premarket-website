@@ -4,6 +4,11 @@
 //
 //   price opinion  offers type 'opinion', not excluded by Premarket (reportExclusion.excluded, incl. kind 'test'),
 //                  with a price > 0. Interest registrations without a price are NEVER counted as price opinions.
+//   serious buyer  Premarket's existing Serious Buyers figure (the campaign report's seriousCount, the dashboard's
+//                  "Registered", leadership's registrations): offers type 'opinion' with serious === true, not excluded.
+//                  `registrations` counts those records campaign by campaign, as every other screen does; `seriousBuyers`
+//                  counts the buyers behind them, once each (same account, email or phone = same buyer; see
+//                  hphWeeklyData.js). A registration is never linked to a price opinion and never counted as one.
 //   views          propertyViews rows, ignoring suspected link scanners
 //   left out       hidden campaigns, test campaigns, campaigns owned by HPH staff (BSO / office admin) with no assigned
 //                  agent, campaigns created before HPH launched on Premarket, and any listed in leaderboardExclusions
@@ -13,10 +18,13 @@
 //                  (price opinions ÷ views), then views; an agent's campaigns are combined
 //   NEW            the agent's first campaign was created in the last 7 days
 //
-// Case studies are chosen automatically from the latest reporting week (the 7 days before the snapshot), on genuine
-// engagement only: price opinions received IN THAT WEEK (at least MIN_CASE_STUDY_OPINIONS), then conversion, then
-// views; two different agents; never a campaign that was featured in an earlier edition. When fewer than two
-// campaigns qualify, only those that do are featured and a flag explains why: nothing is ever made up.
+// Case studies are chosen automatically from the latest reporting week (the 7 days before the snapshot), on recorded
+// buyer activity only, with no score. A campaign qualifies with at least MIN_CASE_STUDY_OPINIONS price opinions IN THAT
+// WEEK, from an agent not already chosen, and never if it was featured in an earlier edition. Qualifying campaigns are
+// compared one fact at a time, each deciding only when everything before it is equal: serious buyers identified that
+// week, then price opinions that week, then conversion (price opinions ÷ views that week), then speed (minutes from a
+// surge of buyer views to the first price opinion), then views that week. When fewer than two campaigns qualify, only
+// those that do are featured and a flag explains why: nothing is ever made up.
 //
 // Buyer privacy: the snapshot holds no buyer identity at all. A median is only computed from 3 or more price
 // opinions (the app's rule) and only shown when the slider's limits could not have moved it.
@@ -30,6 +38,10 @@ const WEEK_MS = 7 * 86400e3;
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 const round1 = (x) => Math.round(x * 10) / 10;
+// The buyers behind a list of registrations, once each. A registration without a reference can't be matched to any
+// other, so it is its own buyer.
+const buyerKey = (o, i) => o.buyerRef || `${o.propertyId}#${o.createdAt}#${i}`;
+const uniqueBuyers = (regs) => new Set(regs.map(buyerKey)).size;
 const norm = (s) => String(s ?? '').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
 const isAgent = (u) => Boolean(u?.agent || u?.isAgent || (Array.isArray(u?.roles) && u.roles.includes('agent')));
 
@@ -152,20 +164,24 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
     const all = opinionsBy.get(p.id) || [];
     const live = holds[p.id] ? [] : all.filter((o) => o.excluded !== true);
     const pricedList = live.filter(priced).sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
-    const regs = live.filter((o) => !priced(o) && o.serious === true);
+    // Serious buyers: the app's own definition (any serious record, including older ones that also carried a price).
+    const regs = live.filter((o) => o.serious === true).map((o, i) => ({ ...o, buyerRef: buyerKey(o, i) }));
+    const weekRegs = regs.filter((o) => inWeek(ms(o.createdAt)));
     const views = (viewsBy.get(p.id) || []).sort((a, b) => a - b);
     const [agentUid, agent] = sellingAgent(p);
     campaigns.push({
       id: p.id, property: p, address: p.formattedAddress || p.address || '', shortAddress: shortAddress(p.formattedAddress || p.address),
       agentUid, agent, createdAt: p.createdAt || null, created, leftOut: reason, held: Boolean(holds[p.id]),
       views: views.length, statsViews: p.statsViews ?? null,
-      priceOpinions: pricedList.length, registrations: regs.length, excludedOpinions: all.length - live.length,
+      priceOpinions: pricedList.length, registrations: regs.length, seriousBuyers: uniqueBuyers(regs), excludedOpinions: all.length - live.length,
       periodViews: views.filter(inPeriod).length,
       periodPriceOpinions: pricedList.filter((o) => inPeriod(ms(o.createdAt))).length,
       periodRegistrations: regs.filter((o) => inPeriod(ms(o.createdAt))).length,
       weekViews: views.filter(inWeek).length,
       weekPriceOpinions: pricedList.filter((o) => inWeek(ms(o.createdAt))).length,
-      _priced: pricedList, _views: views,
+      weekRegistrations: weekRegs.length,
+      weekSeriousBuyers: uniqueBuyers(weekRegs),
+      _priced: pricedList, _views: views, _regs: regs,
     });
   }
   const eligible = campaigns.filter((c) => !c.leftOut);
@@ -195,11 +211,29 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
   const board = [...agg.values()].filter((g) => g.priceOpinions > 0).sort(rankCmp).map((g, i) => ({ ...g, rank: i + 1 }));
   const roster = [...agg.values()].filter((g) => g.campaignCount > 0).sort(rankCmp);
 
-  // ── case studies: the latest reporting week, genuine engagement only ──
+  // ── serious buyers across HPH: each buyer once, however many registrations or campaigns ──
+  const periodRegs = eligible.flatMap((c) => c._regs.filter((o) => inPeriod(ms(o.createdAt))));
+  const firstSeen = new Map();
+  for (const o of periodRegs) {
+    const t = ms(o.createdAt);
+    if (!firstSeen.has(o.buyerRef) || t < firstSeen.get(o.buyerRef)) firstSeen.set(o.buyerRef, t);
+  }
+
+  // ── case studies: the latest reporting week, recorded buyer activity only, one fact at a time (no score) ──
   const weekConv = (c) => (c.weekViews ? c.weekPriceOpinions / c.weekViews : 0);
+  const speed = (c) => {
+    const s = surge(c._views, c._priced.map((o) => ms(o.createdAt)));
+    return s && s.firstOpinionMinutes !== null ? s.firstOpinionMinutes : Infinity;
+  };
   const candidates = eligible
     .filter((c) => !c.held && !featuredBefore.has(c.id) && c.weekPriceOpinions >= minOpinions && (c.agentUid || c.agent))
-    .sort((a, b) => (b.weekPriceOpinions - a.weekPriceOpinions) || (weekConv(b) - weekConv(a)) || (b.weekViews - a.weekViews) || (b.priceOpinions - a.priceOpinions));
+    .map((c) => ({ c, minutes: speed(c) }))
+    .sort((x, y) => {
+      const [a, b] = [x.c, y.c];
+      return (b.weekSeriousBuyers - a.weekSeriousBuyers) || (b.weekPriceOpinions - a.weekPriceOpinions) || (weekConv(b) - weekConv(a))
+        || ((x.minutes === y.minutes) ? 0 : x.minutes < y.minutes ? -1 : 1) || (b.weekViews - a.weekViews) || (b.priceOpinions - a.priceOpinions);
+    })
+    .map(({ c }) => c);
   const chosen = [];
   for (const c of candidates) {
     const k = c.agentUid || c.agent;
@@ -208,6 +242,7 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
     if (chosen.length === 2) break;
   }
   const featured = chosen.map((c) => caseStudyFacts(c));
+  const featuredSeriousBuyers = uniqueBuyers(chosen.flatMap((c) => c._regs)); // a buyer on both counts once
 
   const flags = [];
   if (featured.length < 2) {
@@ -232,6 +267,7 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
       priceOpinions: eligible.reduce((s, c) => s + c.periodPriceOpinions, 0),
       views: eligible.reduce((s, c) => s + c.periodViews, 0),
       registrations: eligible.reduce((s, c) => s + c.periodRegistrations, 0),
+      seriousBuyers: firstSeen.size,
       agentsOnBoard: board.length,
       agentsWithCampaigns: roster.length,
       campaigns: roster.reduce((s, g) => s + g.campaignCount, 0),
@@ -241,10 +277,14 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
       priceOpinions: eligible.reduce((s, c) => s + c.weekPriceOpinions, 0),
       views: eligible.reduce((s, c) => s + c.weekViews, 0),
       newCampaigns: eligible.filter((c) => Number.isFinite(c.created) && c.created >= WEEK_START && c.created <= END).length,
+      registrations: periodRegs.filter((o) => inWeek(ms(o.createdAt))).length,
+      // buyers whose first serious registration since launch came in the last 7 days
+      newSeriousBuyers: [...firstSeen.values()].filter((t) => inWeek(t)).length,
     },
     leaderboard: board.map(({ key, ...g }) => g),
     roster: roster.map((g) => ({ agent: g.agent, campaignCount: g.campaignCount, priceOpinions: g.priceOpinions, views: g.views, newThisWeek: g.newThisWeek })),
     featured,
+    featuredSeriousBuyers,
     candidatesConsidered: candidates.length,
     flags,
     leftOut: campaigns.filter((c) => c.leftOut).map((c) => ({ id: c.id, address: c.shortAddress, reason: c.leftOut })),
@@ -276,8 +316,11 @@ function caseStudyFacts(c) {
     statsViews: c.statsViews,
     priceOpinions: c.priceOpinions,
     registrations: c.registrations,
+    seriousBuyers: c.seriousBuyers,
     weekPriceOpinions: c.weekPriceOpinions,
     weekViews: c.weekViews,
+    weekRegistrations: c.weekRegistrations,
+    weekSeriousBuyers: c.weekSeriousBuyers,
     conversionPct: c.views ? round1((100 * c.priceOpinions) / c.views) : null,
     listedPrice: listed,
     medianOpinion: showMedian ? med : null,

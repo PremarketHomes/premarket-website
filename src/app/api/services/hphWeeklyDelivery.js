@@ -69,7 +69,7 @@ export function figuresSummary(f) {
     totals: f.totals,
     week: f.week,
     leaderboard: f.leaderboard.slice(0, 6).map((g) => ({ rank: g.rank, agent: g.agent, priceOpinions: g.priceOpinions, views: g.views, conversionPct: g.conversionPct, newThisWeek: g.newThisWeek })),
-    featured: f.featured.map((c) => ({ id: c.id, address: c.shortAddress, agent: c.agent, views: c.views, priceOpinions: c.priceOpinions, weekPriceOpinions: c.weekPriceOpinions, listedPrice: c.listedPrice, medianOpinion: c.medianOpinion, photo: c.hero ? c.hero.kind : 'none' })),
+    featured: f.featured.map((c) => ({ id: c.id, address: c.shortAddress, agent: c.agent, views: c.views, priceOpinions: c.priceOpinions, weekPriceOpinions: c.weekPriceOpinions, seriousBuyers: c.seriousBuyers ?? 0, weekSeriousBuyers: c.weekSeriousBuyers ?? 0, listedPrice: c.listedPrice, medianOpinion: c.medianOpinion, photo: c.hero ? c.hero.kind : 'none' })),
     flags: f.flags,
   };
 }

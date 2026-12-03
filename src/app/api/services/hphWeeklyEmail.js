@@ -8,6 +8,9 @@
 //     outcomes, no testimonials); the screenshot images of edition 1 can't be captured automatically, so each case
 //     study opens with a full-width 16:9 hero of its listing photo (hphWeeklyHero.js), then its figures, speed and
 //     price insight as HTML
+//   - serious buyers (Premarket's Serious Buyers figure, each buyer once) get a wide green tile under the headline
+//     stats and in each case study that has any, plus "new serious buyers" in the 7-day line. Counts only: no buyer
+//     detail, and never beside an individual price. A zero is left out rather than shown.
 //   - the playbook encourages email AND SMS without claiming results it can't prove
 //   - an internal note appears at the top only when something needs the recipient's attention (e.g. fewer than two
 //     campaigns qualified as case studies)
@@ -87,8 +90,42 @@ function statRow(stats, { onNavy = false } = {}) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>${stats.map(tile).join(gap)}</tr></table>`;
 }
 
+// Serious buyers: one full-width tile under the stat tiles, the number beside its label, in the report's green.
+// Everything is inline so a forward can't break it: the number never wraps and the words break only between words.
+function buyersTile({ value, label, text }, { onNavy = false } = {}) {
+  const bg = onNavy ? C.navy2 : C.greenTint;
+  const border = onNavy ? `2px solid ${C.green}` : `1px solid ${C.greenLine}`;
+  const num = onNavy ? C.green : C.greenText;
+  const lab = onNavy ? C.white : C.greenText;
+  const body = onNavy ? C.sky : C.body;
+  return `<div style="height:12px;line-height:12px;font-size:0;">&nbsp;</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>
+      <td bgcolor="${bg}" style="background:${bg};border:${border};border-radius:12px;padding:14px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td width="1%" valign="middle" style="padding:0 14px 0 2px;white-space:nowrap;font-family:${FONT};font-size:40px;line-height:44px;font-weight:800;letter-spacing:-0.5px;color:${num};">${esc(value)}</td>
+          <td valign="middle" style="${WORDS}">
+            <div style="font-family:${FONT};font-size:12px;line-height:16px;font-weight:800;letter-spacing:1.4px;color:${lab};text-transform:uppercase;${WORDS}">${esc(label)}</div>
+            <div style="margin-top:3px;font-family:${FONT};font-size:13px;line-height:18px;color:${body};${WORDS}">${esc(text)}</div>
+          </td>
+        </tr></table>
+      </td></tr></table>`;
+}
+const seriousLabel = (n) => (n === 1 ? 'Serious buyer identified' : 'Serious buyers identified');
+const whoRegistered = (n) => (n === 1 ? 'A potential buyer who registered their interest' : 'Potential buyers who registered their interest');
+// Since-launch serious buyers for the header tile, or null when there are none yet (a zero is never shown).
+function hphBuyersFacts(t) {
+  if (!(t.seriousBuyers > 0)) return null;
+  const repeat = t.registrations > t.seriousBuyers ? ` Each buyer is counted once (${plural(t.registrations, 'registration', 'registrations')} in all).` : '';
+  return { value: int(t.seriousBuyers), label: seriousLabel(t.seriousBuyers), text: `${whoRegistered(t.seriousBuyers)} through an HPH Premarket campaign since launch, on top of the price feedback.${repeat}` };
+}
+// A featured campaign's serious buyers, or null when it has none (the tile is left out rather than showing a zero).
+function caseBuyersFacts(f) {
+  if (!(f.seriousBuyers > 0)) return null;
+  return { value: int(f.seriousBuyers), label: seriousLabel(f.seriousBuyers), text: `${whoRegistered(f.seriousBuyers)} through ${f.firstName}’s Premarket campaign, on top of the price feedback. Buyer details are never shown in this report.` };
+}
+
 /* ── context shared by every section ── */
-function context(figures, { dateKey }) {
+function context(figures, { dateKey, test = false }) {
   const end = figures.period.end;
   const periodLabel = `since Premarket launched with HPH (${longDay(figures.period.start)}) to ${clock(end)} ${shortDay(end)} AEST`;
   const pr = figures.pricing || {};
@@ -98,12 +135,16 @@ function context(figures, { dateKey }) {
     : null;
   const flags = [...(figures.flags || [])];
   if (!pricing) flags.push({ code: 'pricing-unavailable', message: 'HPH’s campaign price or payer is not the approved $199 agent-or-vendor setup, so the price section was left out. Check Office settings before forwarding.' });
-  return { F: figures, dateKey, periodLabel, pricing, flags, headings: headings(figures.featured), snapshotLabel: `${clock(figures.snapshotAt)} AEST, ${dayDate(figures.snapshotAt)} ${AEST(figures.snapshotAt).getUTCFullYear()}` };
+  const snapshotLabel = `${clock(figures.snapshotAt)} AEST, ${dayDate(figures.snapshotAt)} ${AEST(figures.snapshotAt).getUTCFullYear()}`;
+  // A test is a preview of the next edition, built from live data at the moment it is sent: say so, so it is never
+  // mistaken for a copy of an edition already sent (whose case studies are never repeated).
+  if (test) flags.unshift({ code: 'test-preview', message: `Test email: a preview of the ${longDate(dateKey)} edition, built from live data at ${snapshotLabel}. Case studies come from the 7 days before this moment, and campaigns featured in an edition already sent are never repeated, so they can differ from an earlier email. The weekly delivery is not affected.` });
+  return { F: figures, dateKey, periodLabel, pricing, flags, headings: headings(figures.featured), snapshotLabel };
 }
 
 /* ── sections ── */
 // Shown only when something needs the recipient's attention before forwarding. Never names or ranks agents.
-const NOTIFY = new Set(['insufficient-case-studies', 'pricing-unavailable', 'empty-leaderboard']);
+const NOTIFY = new Set(['test-preview', 'insufficient-case-studies', 'pricing-unavailable', 'empty-leaderboard']);
 function internalNote(X) {
   const items = X.flags.filter((f) => NOTIFY.has(f.code));
   if (!items.length) return '';
@@ -116,6 +157,7 @@ function internalNote(X) {
 function header(X) {
   const t = X.F.totals;
   const w = X.F.week;
+  const buyers = hphBuyersFacts(t);
   return `<tr><td bgcolor="${C.navy}" style="background:${C.navy};padding:22px 32px 0;" class="px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
       <td align="left" valign="middle">${logo(LOGOS.premarket)}</td>
@@ -135,8 +177,9 @@ function header(X) {
       { value: int(t.views), label: 'Buyer views' },
       { value: int(t.agentsWithCampaigns), label: 'Agents on Premarket' },
     ], { onNavy: true })}
+    ${buyers ? buyersTile(buyers, { onNavy: true }) : ''}
     <p style="margin:12px 0 0;font-family:${FONT};font-size:12px;line-height:17px;color:${C.sky};text-align:center;">Across <strong style="color:${C.white};">${plural(t.campaigns, 'Harcourts Property Hub campaign', 'Harcourts Property Hub campaigns')}</strong> ${esc(X.periodLabel)}.</p>
-    <p style="margin:6px 0 0;font-family:${FONT};font-size:12px;line-height:17px;color:${C.sky};text-align:center;">In the last 7 days: <strong style="color:${C.white};">${plural(w.newCampaigns, 'new campaign', 'new campaigns')}</strong> · <strong style="color:${C.white};">${plural(w.views, 'buyer view', 'buyer views')}</strong> · <strong style="color:${C.white};">${plural(w.priceOpinions, 'price opinion', 'price opinions')}</strong></p>
+    <p style="margin:6px 0 0;font-family:${FONT};font-size:12px;line-height:17px;color:${C.sky};text-align:center;">In the last 7 days: <strong style="color:${C.white};">${plural(w.newCampaigns, 'new campaign', 'new campaigns')}</strong> · <strong style="color:${C.white};">${plural(w.views, 'buyer view', 'buyer views')}</strong> · <strong style="color:${C.white};">${plural(w.priceOpinions, 'price opinion', 'price opinions')}</strong>${w.newSeriousBuyers > 0 ? ` · <strong style="color:${C.green};">${plural(w.newSeriousBuyers, 'new serious buyer', 'new serious buyers')}</strong>` : ''}</p>
   </td></tr>`;
 }
 
@@ -242,8 +285,8 @@ function copyFor(f) {
   return `${f.firstName} launched this campaign on Premarket${launched}. Buyers have viewed it ${plural(f.views, 'time', 'times')} and shared ${plural(f.priceOpinions, 'anonymous price opinion', 'anonymous price opinions')}${weekPart}.`;
 }
 
+// Serious buyers have a tile of their own (caseBuyersFacts), so the third tile is always about speed or conversion.
 function thirdStat(f) {
-  if (f.registrations > 0) return { value: int(f.registrations), label: f.registrations === 1 ? 'Serious buyer registration' : 'Serious buyer registrations', note: 'No price given' };
   if (f.surge && f.surge.h2.priceOpinions >= 3) return { value: int(f.surge.h2.priceOpinions), label: 'Price opinions in the first 2 hours' };
   return { value: pct(f.conversionPct), label: 'Of views became price opinions' };
 }
@@ -321,6 +364,7 @@ function priceCard(f) {
 
 function caseStudy(f, i, heading) {
   const speed = speedLine(f);
+  const buyers = caseBuyersFacts(f);
   return `${section(eyebrow(`CASE STUDY ${i + 1} · ${f.suburb.toUpperCase()}`), { pad: '34px 32px 0' })}
   ${heroRow(f)}
   ${section(`
@@ -330,6 +374,7 @@ function caseStudy(f, i, heading) {
     ${para(esc(copyFor(f)))}
     <div style="height:8px;line-height:8px;font-size:0;">&nbsp;</div>
     ${statRow([{ value: int(f.views), label: 'Property views' }, { value: int(f.priceOpinions), label: 'Anonymous price opinions' }, thirdStat(f)])}
+    ${buyers ? buyersTile(buyers) : ''}
     ${speed ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 8px;"><tr>
       <td style="border-left:4px solid ${C.green};padding:4px 0 4px 14px;font-family:${FONT};font-size:15px;line-height:22px;color:${C.body};">⏱&nbsp; ${speed}</td></tr></table>` : ''}
     ${priceCard(f)}
@@ -343,20 +388,23 @@ const PLAYBOOK = [
   'Just real buyers, real opinions and better information.',
 ];
 const TAKEAWAY = 'Your database already has buyers. Premarket helps you understand what they’re thinking.';
-function together(featured) {
-  if (featured.length < 2) return null;
-  const [a, b] = featured;
-  return { opinions: a.priceOpinions + b.priceOpinions, views: a.views + b.views };
+function together(F) {
+  if (F.featured.length < 2) return null;
+  const [a, b] = F.featured;
+  return { opinions: a.priceOpinions + b.priceOpinions, views: a.views + b.views, seriousBuyers: F.featuredSeriousBuyers || 0 };
 }
+const togetherLine = (tg, strong = (s) => s) => (tg.seriousBuyers > 0
+  ? `This week’s two case studies: ${strong(plural(tg.opinions, 'anonymous price opinion', 'anonymous price opinions'))}, ${strong(plural(tg.views, 'property view', 'property views'))} and ${strong(plural(tg.seriousBuyers, 'serious buyer', 'serious buyers'))} between them.`
+  : `This week’s two case studies: ${strong(`${int(tg.opinions)} anonymous price opinions`)} and ${strong(`${int(tg.views)} property views`)} between them.`);
 function strategy(X) {
-  const tg = together(X.F.featured);
+  const tg = together(X.F);
   return section(`
     ${eyebrow('THE PLAYBOOK', C.green)}
     ${h2('EMAIL + SMS. EVERY CAMPAIGN.', C.white)}
     ${PLAYBOOK.map((p) => para(esc(p), '#d6e3f3')).join('')}
     ${tg ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 22px;"><tr>
       <td bgcolor="${C.navy2}" style="background:${C.navy2};border:1px solid ${C.navyLine};border-radius:12px;padding:14px 16px;font-family:${FONT};font-size:14px;line-height:21px;color:${C.sky};text-align:center;">
-        This week’s two case studies: <strong style="color:${C.white};">${int(tg.opinions)} anonymous price opinions</strong> and <strong style="color:${C.white};">${int(tg.views)} property views</strong> between them.
+        ${togetherLine(tg, (s) => `<strong style="color:${C.white};">${s}</strong>`)}
       </td></tr></table>` : '<div style="height:10px;line-height:10px;font-size:0;">&nbsp;</div>'}
     <p class="quote" style="margin:0;font-family:${FONT};font-size:26px;line-height:34px;font-weight:800;color:${C.white};letter-spacing:-0.2px;"><span style="color:${C.green};">“</span>${esc(TAKEAWAY)}<span style="color:${C.green};">”</span></p>
   `, { bg: C.navy, pad: '40px 32px 44px' });
@@ -390,9 +438,13 @@ function closing() {
   `, { bg: C.navy, pad: '38px 32px 40px' });
 }
 
+// How serious buyers are counted and how case studies are chosen, in plain words (shared by the HTML and the text).
+const SERIOUS_NOTE = 'Serious buyers are Premarket’s Serious Buyers figure: buyers who registered their interest through a campaign. Each buyer is counted once, however many registrations they made. Registrations are kept separate from anonymous price opinions, never linked to them and never counted as one.';
+const selectionNote = (X) => `Case studies: chosen from campaigns with at least 5 price opinions in the 7 days to ${shortDay(X.F.period.end)}, one per agent and never featured before, by serious buyers identified in those 7 days, then price opinions, conversion and speed of response.`;
 function footer(X) {
   return `<tr><td class="px" bgcolor="${C.page}" style="background:${C.page};padding:22px 32px 30px;font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">
-    <p style="margin:0 0 8px;">Results from Premarket’s live campaign records at ${esc(X.snapshotLabel)}. Leaderboard period: ${esc(X.periodLabel)}. Case studies: campaigns with the most price opinions in the 7 days to ${esc(shortDay(X.F.period.end))}.</p>
+    <p style="margin:0 0 8px;">Results from Premarket’s live campaign records at ${esc(X.snapshotLabel)}. Leaderboard period: ${esc(X.periodLabel)}. ${esc(selectionNote(X))}</p>
+    <p style="margin:0 0 8px;">${esc(SERIOUS_NOTE)}</p>
     <p style="margin:0 0 8px;">Price opinions are anonymous buyer feedback, shown in aggregate only. They are not a valuation or appraisal. No buyer’s identity is shared in this email.</p>
     <p style="margin:0;">Internal update for Harcourts Property Hub team members. Please don’t forward outside HPH.</p>
   </td></tr>`;
@@ -400,7 +452,9 @@ function footer(X) {
 
 function previewText(X) {
   const t = X.F.totals;
-  return `${int(t.priceOpinions)} price opinions and ${int(t.views)} buyer views since launch. Who’s leading HPH this week?`;
+  return t.seriousBuyers > 0
+    ? `${int(t.priceOpinions)} price opinions, ${plural(t.seriousBuyers, 'serious buyer', 'serious buyers')} and ${int(t.views)} buyer views since launch. Who’s leading HPH this week?`
+    : `${int(t.priceOpinions)} price opinions and ${int(t.views)} buyer views since launch. Who’s leading HPH this week?`;
 }
 
 function htmlDocument(X, subject) {
@@ -492,8 +546,10 @@ function plainText(X) {
   if (notes.length) out.push('INTERNAL NOTE (remove before forwarding)', ...notes.map((f) => `• ${f.message}`), '', line);
   out.push('THE POWER OF PREMARKET', 'THE WEEKLY HPH LEADERBOARD', `Edition ${editionNumber(X.dateKey)} · ${longDate(X.dateKey)}`, '',
     'Since Premarket launched with HPH, here are the results.', 'HUGE RESULTS, GUYS!', '',
-    `Since launch: ${int(t.priceOpinions)} price opinions · ${int(t.views)} buyer views · ${int(t.agentsWithCampaigns)} agents on Premarket · ${int(t.campaigns)} campaigns`,
-    `In the last 7 days: ${plural(w.newCampaigns, 'new campaign', 'new campaigns')} · ${plural(w.views, 'buyer view', 'buyer views')} · ${plural(w.priceOpinions, 'price opinion', 'price opinions')}`, '', line,
+    `Since launch: ${int(t.priceOpinions)} price opinions · ${int(t.views)} buyer views · ${int(t.agentsWithCampaigns)} agents on Premarket · ${int(t.campaigns)} campaigns`);
+  const hb = hphBuyersFacts(t);
+  if (hb) out.push(`${hb.label.toUpperCase()} SINCE LAUNCH: ${hb.value}. ${hb.text}`);
+  out.push(`In the last 7 days: ${plural(w.newCampaigns, 'new campaign', 'new campaigns')} · ${plural(w.views, 'buyer view', 'buyer views')} · ${plural(w.priceOpinions, 'price opinion', 'price opinions')}${w.newSeriousBuyers > 0 ? ` · ${plural(w.newSeriousBuyers, 'new serious buyer', 'new serious buyers')}` : ''}`, '', line,
     'THE LEADERBOARD · SINCE LAUNCH', '');
   for (const g of X.F.leaderboard.slice(0, 6)) out.push(`${g.rank}. ${g.agent}${g.newThisWeek ? ' (NEW)' : ''} — ${plural(g.priceOpinions, 'price opinion', 'price opinions')} · ${int(g.views)} views · ${pct(g.conversionPct)} conversion (${g.campaigns.join(', ')})`);
   out.push('', `Ranked by anonymous price opinions ${X.periodLabel}, then by conversion (price opinions ÷ views). Registrations without a price, test campaigns and internal test submissions are not counted.`, '', line,
@@ -504,8 +560,10 @@ function plainText(X) {
     'Haven’t launched your first campaign yet? Contact your HPH BSO and they’ll set it up for you. Then email AND SMS it to your database.', '', line);
   X.F.featured.forEach((f, i) => {
     const s3 = thirdStat(f);
+    const cb = caseBuyersFacts(f);
     out.push(`CASE STUDY ${i + 1}: ${f.shortAddress} (${f.agent})`, '', X.headings[i], copyFor(f), '',
-      `• ${int(f.views)} property views`, `• ${int(f.priceOpinions)} anonymous price opinions`, `• ${s3.value} ${s3.label.toLowerCase()}${s3.note ? ` (${s3.note.toLowerCase()}; not counted as a price opinion)` : ''}`);
+      `• ${int(f.views)} property views`, `• ${int(f.priceOpinions)} anonymous price opinions`, `• ${s3.value} ${s3.label.toLowerCase()}`);
+    if (cb) out.push(`• ${cb.value} ${cb.label.toLowerCase()}: ${cb.text}`);
     const speed = speedLine(f).replace(/<[^>]+>/g, '');
     if (speed) out.push('', speed);
     if (f.medianOpinion) {
@@ -515,13 +573,13 @@ function plainText(X) {
     }
     out.push('', line);
   });
-  const tg = together(X.F.featured);
+  const tg = together(X.F);
   out.push('THE PLAYBOOK: EMAIL + SMS. EVERY CAMPAIGN.', '', ...PLAYBOOK, '',
-    ...(tg ? [`This week’s two case studies: ${int(tg.opinions)} anonymous price opinions and ${int(tg.views)} property views between them.`, ''] : []),
+    ...(tg ? [togetherLine(tg), ''] : []),
     `"${TAKEAWAY}"`, '', line);
   if (X.pricing) out.push(`ONGOING CAMPAIGN PRICE: ${X.pricing.amount} total per campaign (${X.pricing.payer.toLowerCase()})`, pricingCopy(X.pricing.amount), '', line);
   out.push('Ready to put your database to work?', CLOSING_COPY, '', 'HARCOURTS PROPERTY HUB × PREMARKET', '', line,
-    `Results from Premarket’s live campaign records at ${X.snapshotLabel}. Price opinions are anonymous buyer feedback, shown in aggregate only; they are not a valuation or appraisal. No buyer’s identity is shared in this email. Internal update for Harcourts Property Hub team members. Please don’t forward outside HPH.`);
+    `Results from Premarket’s live campaign records at ${X.snapshotLabel}. ${selectionNote(X)} ${SERIOUS_NOTE} Price opinions are anonymous buyer feedback, shown in aggregate only; they are not a valuation or appraisal. No buyer’s identity is shared in this email. Internal update for Harcourts Property Hub team members. Please don’t forward outside HPH.`);
   return out.join('\n') + '\n';
 }
 
@@ -531,7 +589,7 @@ function plainText(X) {
  */
 export function buildHphWeeklyEmail(figures, { dateKey, test = false } = {}) {
   if (!dateKey) throw new Error('dateKey is required');
-  const X = context(figures, { dateKey });
+  const X = context(figures, { dateKey, test });
   const subject = `${test ? '[TEST] ' : ''}${SUBJECT_PREFIX}${longDate(dateKey)}`;
   return { subject, html: htmlDocument(X, subject), text: plainText(X), previewText: previewText(X), flags: X.flags };
 }

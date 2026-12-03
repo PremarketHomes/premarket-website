@@ -210,9 +210,9 @@ describe('figures', () => {
     const f = await figuresFor();
     expect(f.totals).toEqual({
       priceOpinions: 14 + 9 + 4 + 3 + 2 + 2 + 1 + 1, // test, hidden, staff, pre-launch and held opinions, the excluded one and registrations: not counted
-      views: f.totals.views, registrations: 1, agentsOnBoard: 8, agentsWithCampaigns: 8, campaigns: 11, newAgentsThisWeek: 2,
+      views: f.totals.views, registrations: 1, seriousBuyers: 1, agentsOnBoard: 8, agentsWithCampaigns: 8, campaigns: 11, newAgentsThisWeek: 2,
     });
-    expect(f.week).toMatchObject({ priceOpinions: 8 + 6 + 3 + 6 + 2 + 1, newCampaigns: 5 }); // p1, p3, pE, pH, pHeld
+    expect(f.week).toMatchObject({ priceOpinions: 8 + 6 + 3 + 6 + 2 + 1, newCampaigns: 5, registrations: 1, newSeriousBuyers: 1 }); // p1, p3, pE, pH, pHeld
     expect(Object.fromEntries(f.leftOut.map((x) => [x.id, x.reason]))).toEqual({
       pStaff: 'owned by HPH staff', pTest: 'test campaign', pHidden: 'hidden', pPre: 'created before HPH launched on Premarket',
     });
@@ -253,6 +253,71 @@ describe('figures', () => {
     f = await figuresFor(seed(), { ...OPTS, featuredHistory: ['p1', 'p2', 'p4'] });
     expect(f.featured).toEqual([]);
     expect(f.flags[0].message).toMatch(/no case study/);
+  });
+
+  // Extra serious registrations on top of the fixture (p1 already has one, from buyer@secret.test, 1 day ago).
+  const withRegistrations = (list) => {
+    const db = seed();
+    list.forEach((r, i) => db._store.set(`offers/r${i + 1}`, { type: 'opinion', serious: true, buyerName: 'SECRET BUYER', ...r }));
+    return db;
+  };
+
+  it('counts serious buyers with the app’s definition, each buyer once, and never with their identity', async () => {
+    const db = withRegistrations([
+      { propertyId: 'p1', createdAt: ago(2 * H), buyerEmail: ' Buyer@Secret.TEST ' }, // the same buyer again, same campaign
+      { propertyId: 'p2', createdAt: ago(3 * H), buyerPhone: '+61 400 000 000' }, // the same buyer (same mobile), another campaign
+      { propertyId: 'p2', createdAt: ago(10 * D), userId: 'acct-1', buyerEmail: 'two@secret.test' }, // a second buyer, before this week...
+      { propertyId: 'p3', createdAt: ago(1 * H), userId: 'acct-1' }, // ...who registers again this week (same account): not new
+      { propertyId: 'p3', createdAt: ago(5 * H), offerAmount: 1180000, sessionId: 'old', buyerEmail: 'three@secret.test' }, // an older combined record: still a serious buyer (and a price opinion)
+      { propertyId: 'p3', createdAt: ago(4 * H), buyerEmail: 'four@secret.test', reportExclusion: { excluded: true, kind: 'test' } }, // excluded by Premarket
+      { propertyId: 'pTest', createdAt: ago(4 * H), buyerEmail: 'five@secret.test' }, // a test campaign
+      { propertyId: 'pHeld', createdAt: ago(4 * H), buyerEmail: 'six@secret.test' }, // a held campaign
+      { propertyId: 'p4', createdAt: ago(6 * H) }, // no contact details at all: can't be matched, so its own buyer
+    ]);
+    const snap = await data.loadHphSnapshot(db, { now: NOW });
+    expect(JSON.stringify(snap)).not.toMatch(/SECRET BUYER|secret\.test|0400 000 000|\+61 400|acct-1|"old"/);
+    expect(new Set(snap.opinions.filter((o) => o.serious).map((o) => o.buyerRef)).size).toBe(7); // 10 serious records, 7 buyers
+    const f = figs.computeHphWeeklyFigures(snap, OPTS);
+    // since launch (test, held and excluded left out): 7 registrations from 4 buyers (buyer@secret ×3, acct-1 ×2, three@,
+    // the unmatched one)
+    expect(f.totals).toMatchObject({ registrations: 7, seriousBuyers: 4 });
+    // this week: 6 registrations; new buyers = buyer@secret, three@, the unmatched one (acct-1 first registered 10 days ago)
+    expect(f.week).toMatchObject({ registrations: 6, newSeriousBuyers: 3 });
+    const p = (id) => figs.computeHphWeeklyFigures(snap, { ...OPTS, featuredHistory: [], minCaseStudyOpinions: 1 }).featured.find((c) => c.id === id);
+    expect(p('p1')).toMatchObject({ registrations: 2, seriousBuyers: 1, weekRegistrations: 2, weekSeriousBuyers: 1 });
+    expect(f.totals.priceOpinions).toBe(36 + 1); // the older combined record's price counts as a price opinion, as in the app
+    const out = JSON.stringify(f);
+    expect(out).not.toMatch(/SECRET BUYER|secret\.test|acct-1|buyerRef|"b\d+"/);
+    expect(buyerRefsOf(['u:a', 'e:x'], ['e:x'], ['p:1'], [], ['p:1', 'u:b'], ['u:b'])).toEqual(['b1', 'b1', 'b2', 'b3', 'b2', 'b2']);
+  });
+  const buyerRefsOf = (...lists) => data.buyerRefs(lists);
+
+  it('reads a buyer’s account, email and phone only as matching keys', () => {
+    expect(data.buyerIdentifiers({ userId: ' u1 ', buyerEmail: ' A@B.com ', buyerPhone: '(04) 1234-5678' })).toEqual(['u:u1', 'e:a@b.com', 'p:412345678']);
+    expect(data.buyerIdentifiers({ buyerPhone: '+61 412 345 678' })).toEqual(['p:412345678']);
+    expect(data.buyerIdentifiers({ buyerPhone: '1234', buyerName: 'X' })).toEqual([]); // too short to match; names are never used
+  });
+
+  it('features the campaigns that identified serious buyers first, then the most price opinions, conversion and speed', async () => {
+    // p2 (Ben, 6 price opinions this week) gets two serious buyers this week; p1 (Ava, 8) has one
+    let f = await figuresFor(withRegistrations([
+      { propertyId: 'p2', createdAt: ago(2 * H), buyerEmail: 'a@x.test' },
+      { propertyId: 'p2', createdAt: ago(3 * H), buyerEmail: 'b@x.test' },
+    ]));
+    expect(f.featured.map((c) => [c.id, c.weekSeriousBuyers, c.weekPriceOpinions])).toEqual([['p2', 2, 6], ['p1', 1, 8]]);
+    expect(f.featuredSeriousBuyers).toBe(3);
+    // one each: price opinions decide (p1 has 8, p2 has 6)
+    f = await figuresFor(withRegistrations([{ propertyId: 'p2', createdAt: ago(2 * H), buyerEmail: 'a@x.test' }]));
+    expect(f.featured.map((c) => c.id)).toEqual(['p1', 'p2']);
+    // the same buyer on both campaigns counts once between them
+    f = await figuresFor(withRegistrations([{ propertyId: 'p2', createdAt: ago(2 * H), buyerEmail: 'buyer@secret.test' }]));
+    expect(f.featuredSeriousBuyers).toBe(1);
+    // a registration from before this week doesn't help this week's selection, and still needs 5 price opinions this week
+    f = await figuresFor(withRegistrations([
+      { propertyId: 'p2', createdAt: ago(9 * D), buyerEmail: 'a@x.test' },
+      { propertyId: 'p3', createdAt: ago(2 * H), buyerEmail: 'c@x.test' }, // p3 has only 3 price opinions
+    ]));
+    expect(f.featured.map((c) => c.id)).toEqual(['p1', 'p2']);
   });
 
   it('withholds a median that the slider limits could move, and any median below 3 opinions', () => {
@@ -437,6 +502,57 @@ describe('email', () => {
     expect(e.html).not.toContain('two case studies:');
   });
 
+  it('shows serious buyers in the headline stats, the 7-day line and each case study that has any, never a zero and never who', async () => {
+    const f = await figuresFor(); // 1 serious buyer since launch, new this week, on p1 (case study 1); p2 has none
+    const e = tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-03' });
+    const tiles = e.html.split('Serious buyer identified').length - 1;
+    expect(tiles).toBe(2); // the headline tile and p1's tile; none for p2
+    const head = e.html.slice(0, e.html.indexOf('THE LEADERBOARD'));
+    expect(head).toMatch(/>1<\/td>\s*<td valign="middle"[^>]*>\s*<div[^>]*>Serious buyer identified<\/div>/);
+    expect(head).toContain('A potential buyer who registered their interest through an HPH Premarket campaign since launch, on top of the price feedback.');
+    expect(head).toMatch(/· <strong style="color:#22c58b;">1 new serious buyer<\/strong><\/p>/);
+    const cs1 = e.html.slice(e.html.indexOf('CASE STUDY 1'), e.html.indexOf('CASE STUDY 2'));
+    const cs2 = e.html.slice(e.html.indexOf('CASE STUDY 2'), e.html.indexOf('THE PLAYBOOK'));
+    expect(cs1).toContain('A potential buyer who registered their interest through Ava’s Premarket campaign, on top of the price feedback. Buyer details are never shown in this report.');
+    expect(cs2).not.toMatch(/serious buyer/i); // no "0 serious buyers"
+    expect(e.html).toContain('<strong style="color:#ffffff;">1 serious buyer</strong> between them.');
+    expect(e.html).toContain('Each buyer is counted once, however many registrations they made.');
+    expect(e.html).toContain('by serious buyers identified in those 7 days, then price opinions, conversion and speed of response.');
+    expect(e.previewText).toMatch(/^36 price opinions, 1 serious buyer and \d+ buyer views since launch/);
+    expect(e.text).toContain('SERIOUS BUYER IDENTIFIED SINCE LAUNCH: 1.');
+    expect(e.text).toMatch(/In the last 7 days: .* · 1 new serious buyer\n/);
+    expect(e.text).toContain('• 1 serious buyer identified: A potential buyer who registered their interest through Ava’s Premarket campaign');
+    for (const body of [e.html, e.text]) expect(body).not.toMatch(/SECRET BUYER|buyer@secret\.test|0400 000 000|No price given/);
+    // forward-safe: the number never wraps and the words only break between words, all inline
+    const fwd = e.html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/ class="[^"]*"/g, '');
+    const numCells = [...fwd.matchAll(/<td width="1%" valign="middle" style="([^"]*)">1<\/td>\s*<td valign="middle" style="([^"]*)">/g)];
+    expect(numCells).toHaveLength(2);
+    for (const [, num, words] of numCells) {
+      expect(num).toContain('white-space:nowrap;');
+      expect(words).toBe('word-break:normal;overflow-wrap:break-word;word-wrap:break-word;');
+    }
+    // with no serious buyers at all, nothing about them appears (and the rest is as before)
+    const none = await figuresFor(seed(), { ...OPTS }); // remove the one registration
+    none.totals.seriousBuyers = 0; none.week.newSeriousBuyers = 0; none.featuredSeriousBuyers = 0;
+    none.featured.forEach((c) => { c.seriousBuyers = 0; });
+    const n = tpl.buildHphWeeklyEmail(none, { dateKey: '2026-12-03' });
+    expect(n.html.slice(0, n.html.indexOf('Results from Premarket'))).not.toMatch(/serious buyer/i); // only the footer's definition
+    expect(n.html).toMatch(/<strong style="color:#ffffff;">\d+ anonymous price opinions<\/strong> and <strong style="color:#ffffff;">\d+ property views<\/strong> between them\./);
+  });
+
+  it('marks a test email as a preview of the next edition, and only a test', async () => {
+    const f = await figuresFor();
+    const t = tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-10', test: true });
+    expect(t.html).toContain('INTERNAL NOTE · REMOVE BEFORE FORWARDING');
+    expect(t.html).toContain('Test email: a preview of the 10 December 2026 edition, built from live data at 8:00am AEST, Thursday 3 December 2026.');
+    expect(t.html).toContain('campaigns featured in an edition already sent are never repeated');
+    expect(t.text).toMatch(/^INTERNAL NOTE \(remove before forwarding\)\n• Test email: a preview of the 10 December 2026 edition/);
+    expect(t.flags[0].code).toBe('test-preview');
+    const sent = tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-10' });
+    expect(sent.html).not.toContain('INTERNAL NOTE');
+    expect(sent.flags.map((x) => x.code)).not.toContain('test-preview');
+  });
+
   it('leaves the price section out (and says so) if HPH pricing is not the approved $199 agent-or-vendor setup', async () => {
     const f = await figuresFor(seed({ pricing: { retailCampaignPrice: 349, retailCampaignPayer: 'vendor' } }));
     const e = tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-03' });
@@ -515,6 +631,10 @@ describe('scheduled delivery', () => {
       expect(init?.method || 'GET').toBe('GET');
     }
     expect(rep.figures.featured.map((c) => c.photo)).toEqual(['original', 'none']);
+    // the stored edition records its serious-buyer counts (counts only)
+    expect(rep.figures.totals).toMatchObject({ registrations: 1, seriousBuyers: 1 });
+    expect(rep.figures.week).toMatchObject({ newSeriousBuyers: 1 });
+    expect(rep.figures.featured.map((c) => [c.seriousBuyers, c.weekSeriousBuyers])).toEqual([[1, 1], [0, 0]]);
     // the later runs in the same hour do nothing
     for (const at of ['2026-12-02T22:15:00Z', '2026-12-02T22:30:00Z', '2026-12-02T22:45:00Z']) {
       expect(await del.runScheduledDelivery({ now: new Date(at), sleep: noSleep })).toMatchObject({ status: 'skipped', reason: 'sent' });

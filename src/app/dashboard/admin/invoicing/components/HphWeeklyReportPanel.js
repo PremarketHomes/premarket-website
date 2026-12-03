@@ -61,7 +61,7 @@ export default function HphWeeklyReportPanel() {
   }
 
   async function sendTest() {
-    if (!confirm('Send ONE test copy of this week’s report (subject starts with [TEST]) to the approved recipient?')) return;
+    if (!confirm('Send ONE test copy of the next edition (subject starts with [TEST]) to the approved recipient? It is built from live data right now, so after a Thursday delivery it previews the following week and never repeats case studies already sent. The weekly delivery is not affected.')) return;
     setBusy('test'); setMessage(null);
     const requestId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
     const res = await authFetch('/api/admin/hph-weekly-report/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId }) });
