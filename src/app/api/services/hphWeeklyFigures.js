@@ -113,7 +113,10 @@ export function sliderLimits(property, amounts) {
 
 /**
  * @param snap  { snapshotAt, users[], staffUids[], properties[], opinions[], views[], testCampaignIds[], pricing }
- * @param opts  { launchAt, opinionHolds {id: reason}, leaderboardExclusions {id: reason}, featuredHistory [id] }
+ * @param opts  { launchAt, opinionHolds {id: reason}, leaderboardExclusions {id: reason}, featuredHistory [id],
+ *               forceFeatured [id] }
+ *   forceFeatured: rebuild a past edition with ITS case studies, in its order, instead of choosing them again
+ *   (a campaign that can no longer be found is reported in `missingFeatured`).
  */
 export function computeHphWeeklyFigures(snap, opts = {}) {
   const launchAt = opts.launchAt || HPH_LAUNCH_AT;
@@ -234,8 +237,10 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
         || ((x.minutes === y.minutes) ? 0 : x.minutes < y.minutes ? -1 : 1) || (b.weekViews - a.weekViews) || (b.priceOpinions - a.priceOpinions);
     })
     .map(({ c }) => c);
-  const chosen = [];
-  for (const c of candidates) {
+  const forced = Array.isArray(opts.forceFeatured) ? opts.forceFeatured : null;
+  const chosen = forced ? forced.map((id) => campaigns.find((c) => c.id === id)).filter(Boolean) : [];
+  const missingFeatured = forced ? forced.filter((id) => !campaigns.some((c) => c.id === id)) : [];
+  for (const c of forced ? [] : candidates) {
     const k = c.agentUid || c.agent;
     if (chosen.some((x) => (x.agentUid || x.agent) === k)) continue;
     chosen.push(c);
@@ -285,6 +290,7 @@ export function computeHphWeeklyFigures(snap, opts = {}) {
     roster: roster.map((g) => ({ agent: g.agent, campaignCount: g.campaignCount, priceOpinions: g.priceOpinions, views: g.views, newThisWeek: g.newThisWeek })),
     featured,
     featuredSeriousBuyers,
+    ...(forced ? { forcedFeatured: true, missingFeatured } : {}),
     candidatesConsidered: candidates.length,
     flags,
     leftOut: campaigns.filter((c) => c.leftOut).map((c) => ({ id: c.id, address: c.shortAddress, reason: c.leftOut })),

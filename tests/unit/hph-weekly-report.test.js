@@ -32,6 +32,7 @@ const recipientModule = await import('../../src/app/api/services/hphWeeklyRecipi
 const admin = await import('../../src/app/api/admin/hph-weekly-report/route');
 const test = await import('../../src/app/api/admin/hph-weekly-report/test/route');
 const preview = await import('../../src/app/api/admin/hph-weekly-report/preview/route');
+const copyRoute = await import('../../src/app/api/admin/hph-weekly-report/copy/route');
 const cron = await import('../../src/app/api/cron/hph-weekly-report/route');
 
 const HPH = figs.HPH_OFFICE_ID;
@@ -320,6 +321,35 @@ describe('figures', () => {
     expect(f.featured.map((c) => c.id)).toEqual(['p1', 'p2']);
   });
 
+  it('rebuilds a past moment: nothing recorded after the cutoff reaches the snapshot', async () => {
+    const snap = await data.loadHphSnapshot(fakeDb, { now: NOW });
+    const after = new Date(NOW.getTime() + 1).toISOString();
+    const cut = data.snapshotAsOf({
+      ...snap,
+      opinions: [...snap.opinions, { propertyId: 'p1', createdAt: after, offerAmount: 1 }, { propertyId: 'p2', createdAt: after, serious: true, buyerRef: 'b9' }, { propertyId: 'p1', createdAt: null, offerAmount: 2 }],
+      views: [...snap.views, { propertyId: 'p1', at: after }],
+      properties: [...snap.properties, { id: 'pLater', createdAt: after }],
+    }, NOW.toISOString());
+    expect(cut.snapshotAt).toBe(NOW.toISOString());
+    expect(cut.opinions).toEqual(snap.opinions);
+    expect(cut.views).toEqual(snap.views);
+    expect(cut.properties).toEqual(snap.properties);
+    expect(cut.users).toBe(snap.users);
+    expect(() => data.snapshotAsOf(snap, 'not a time')).toThrow();
+  });
+
+  it('can rebuild an edition with its own case studies, in its own order, whatever the history now says', async () => {
+    const snap = await data.loadHphSnapshot(fakeDb, { now: NOW });
+    const f = figs.computeHphWeeklyFigures(snap, { ...OPTS, featuredHistory: ['p1', 'p2'], forceFeatured: ['p2', 'p1', 'gone'] });
+    expect(f.featured.map((c) => c.id)).toEqual(['p2', 'p1']);
+    expect(f).toMatchObject({ forcedFeatured: true, missingFeatured: ['gone'] });
+    expect(figs.computeHphWeeklyFigures(snap, OPTS)).not.toHaveProperty('forcedFeatured');
+    // the footer then states only the guardrails those case studies were chosen under, not the current ranking
+    const e = tpl.buildHphWeeklyEmail(f, { dateKey: '2026-12-03' });
+    expect(e.text).toContain('one per agent and never featured before.');
+    expect(e.text).not.toMatch(/by serious buyers identified in those 7 days/);
+  });
+
   it('withholds a median that the slider limits could move, and any median below 3 opinions', () => {
     const p = { price: 1000000 };
     expect(figs.sliderLimits(p, [750000, 750000, 750000, 900000, 1000000]).medianAffectedByLimits).toBe(true);
@@ -430,6 +460,58 @@ describe('email', () => {
     expect((board.match(/<td align="right" valign="middle" style="[^"]*white-space:nowrap;/g) || []).length).toBe(18);
     expect(fwd).toMatch(/<tr><td bgcolor="#ffffff" style="background:#ffffff;padding:0 12px;">\s*<table role="presentation" width="100%"[^>]*>\s*<tr><th/);
     expect(e.html).toMatch(/<!--\[if mso\]><tr><td bgcolor="#ffffff" style="background:#ffffff;padding:0 32px;"><!\[endif\]-->/);
+  });
+
+  it('fits a narrow phone when forwarded (header, stat tiles, prices, pricing) with no word broken mid-word', async () => {
+    const e = tpl.buildHphWeeklyEmail(await figuresFor(), { dateKey: '2026-12-03' });
+    const css = e.html.match(/<style>([\s\S]*?)<\/style>/)[1];
+    const [desktop, phone] = [css.match(/min-width:621px\)\{([\s\S]*?)\n {2}\}/)[1], css.match(/max-width:620px\)\{([\s\S]*?)\n {2}\}/)[1]];
+    // the restoring rules live only inside media queries, which forwarding editors don't copy inline
+    let plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    plain = plain.slice(0, plain.indexOf('@media'));
+    expect(plain).not.toMatch(/\.(px|h1|tilepad|pricepad|stackcell|stackpad)\b/);
+    const fwd = e.html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<!--\[if mso\]>[\s\S]*?<!\[endif\]-->/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/ class="[^"]*"/g, '');
+
+    // every full-width row carries the phone's 18px sides inline; desktop gets 32px back from the stylesheet and
+    // Outlook for Windows (no media queries) from its own copy of the row
+    const rows = [...fwd.matchAll(/<tr><td bgcolor="[^"]+" style="background:[^;]+;padding:([^;]+);/g)].map((m) => m[1].split(' '));
+    expect(rows.length).toBeGreaterThan(10);
+    for (const p of rows) expect([p[1], p[3]]).not.toContain('32px');
+    expect(e.html).toContain('<!--[if mso]><tr><td bgcolor="#001f49" style="background:#001f49;padding:22px 32px 0;"><![endif]-->');
+    expect(desktop).toContain('.px{padding-left:32px!important;padding-right:32px!important;}');
+    expect(phone).toContain('.px{padding-left:18px!important;padding-right:18px!important;}');
+
+    // the title: the phone's 33px inline (44px "PREMARKET" is wider than a narrow phone), 44px on desktop and in Outlook
+    expect((fwd.match(/<h1\b/g) || []).length).toBe(1);
+    expect(fwd).toMatch(/<h1 style="margin:0;[^"]*font-size:33px;line-height:36px;[^"]*word-break:normal;[^"]*">THE POWER OF PREMARKET<\/h1>/);
+    expect(e.html).toMatch(/<!--\[if mso\]><h1 style="[^"]*font-size:44px;line-height:46px;[^"]*">THE POWER OF PREMARKET<\/h1><!\[endif\]-->/);
+    expect(desktop).toContain('.h1{font-size:44px!important;line-height:46px!important;}');
+
+    // stat tiles: numbers never wrap, labels ("ANONYMOUS PRICE OPINIONS") and notes break only between words;
+    // tighter sides inline, the original 6px restored by the stylesheet and for Outlook
+    const labels = [...fwd.matchAll(/<div style="margin-top:6px;[^"]*text-transform:uppercase;([^"]*)">([^<]+)<\/div>/g)];
+    expect(labels.map((m) => m[2])).toEqual(expect.arrayContaining(['Price opinions', 'Agents on Premarket', 'Anonymous price opinions']));
+    for (const m of labels) expect(m[1]).toContain('word-break:normal;overflow-wrap:break-word;word-wrap:break-word;');
+    const numbers = [...fwd.matchAll(/<div style="font-family:[^"]*font-size:34px;[^"]*">/g)];
+    expect(numbers.length).toBeGreaterThanOrEqual(6);
+    for (const m of numbers) expect(m[0]).toContain('white-space:nowrap;');
+    expect(fwd).toContain('padding:16px 3px 14px;mso-padding-alt:16px 6px 14px;');
+    for (const block of [desktop, phone]) {
+      expect(block).toContain('.tilepad{padding-left:6px!important;padding-right:6px!important;}');
+      expect(block).toContain('.pricepad{padding-left:10px!important;padding-right:10px!important;}');
+    }
+    // price tiles: "vs" and the prices never wrap
+    expect(fwd).toMatch(/white-space:nowrap;">vs<\/td>/);
+    expect(fwd).toContain('padding:14px 4px 13px;mso-padding-alt:14px 10px 13px;');
+
+    // pricing: two inline blocks (186 + 300 = the card's 486px) that stack by themselves without the stylesheet;
+    // the copy breaks only between words; Outlook for Windows keeps the original two cells
+    expect(fwd).toMatch(/display:inline-block;width:100%;max-width:186px;vertical-align:middle;/);
+    expect(fwd).toMatch(/display:inline-block;width:100%;max-width:300px;vertical-align:middle;/);
+    expect(fwd).not.toMatch(/<td[^>]*width="170"/);
+    expect(fwd).toMatch(/word-break:normal;overflow-wrap:break-word;word-wrap:break-word;">Dave believes/);
+    expect(e.html).toMatch(/<!--\[if mso\]><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="170" valign="middle" style="padding:0 16px 8px 0;"><!\[endif\]-->/);
+    expect(phone).toContain('.stackcell{display:block!important;width:100%!important;max-width:none!important;}');
   });
 
   it('opens each case study with a full-width 16:9 hero, sized for Outlook, scaled on phones, readable when images are blocked', async () => {
@@ -727,6 +809,141 @@ describe('test send and preview', () => {
   });
 });
 
+/* ───────────────────────── copies of a delivered edition ───────────────────────── */
+describe('copies of a delivered edition', () => {
+  const LATER = new Date('2026-12-03T02:00:00Z'); // Thursday noon, Brisbane
+  const DATE = '2026-12-03';
+  const ask = (extra = {}) => ({ adminUid: 'boss', requestId: 'copy-0000-0001', dateKey: DATE, mode: 'updated', confirmed: true, now: LATER, ...extra });
+  const deliver = async () => {
+    await del.runScheduledDelivery({ now: NOW, sleep: noSleep });
+    sendEmail.mockClear();
+    return fakeDb._get(`hphWeeklyReports/${DATE}`);
+  };
+  // everything a copy must leave alone (it may write only hphWeeklyCopies)
+  const kept = () => JSON.stringify(['emailLog', 'hphWeeklyReports', 'adminConfig', 'offers', 'properties', 'propertyViews', 'propertyCharges', 'settings', 'users', 'officeAdminInfo'].map((c) => fakeDb._all(c)));
+  // buyer activity, views and a new campaign recorded after the edition's cutoff: no copy may include any of it
+  const laterActivity = () => {
+    const at = new Date(NOW.getTime() + 2 * H);
+    for (let i = 0; i < 4; i += 1) fakeDb._store.set(`offers/late${i}`, { type: 'opinion', propertyId: 'p1', createdAt: at, sessionId: `late${i}`, offerAmount: 3000000 });
+    fakeDb._store.set('offers/lateReg', { type: 'opinion', propertyId: 'p2', createdAt: at, serious: true, buyerEmail: 'late@buyer.test' });
+    fakeDb._store.set('properties/pLate', { userId: 'gus', createdAt: at, formattedAddress: '99 Later Lane, Robina QLD 4226, Australia', imageUrls: [], price: 900000 });
+    for (let i = 0; i < 6; i += 1) fakeDb._store.set(`offers/lateNew${i}`, { type: 'opinion', propertyId: 'pLate', createdAt: at, sessionId: `ln${i}`, offerAmount: 900000 + i * 1000 });
+    for (let i = 0; i < 5; i += 1) fakeDb._store.set(`propertyViews/lateV${i}`, { propertyId: 'p1', timestamp: at });
+  };
+  const withoutSelectionNote = (s) => s.replace(/Case studies: chosen[^.]*\./g, '');
+
+  it('resends the original edition exactly as delivered, to the approved address only, logged on its own', async () => {
+    const rep = await deliver();
+    laterActivity();
+    const before = kept();
+    const r = await del.sendEditionCopy(ask({ mode: 'original' }));
+    expect(r).toMatchObject({ accepted: true, status: 'sent', providerId: 're_123', mode: 'original', source: 'stored', recipient: 'a•••n@example.com', cutoff: NOW.toISOString() });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail.mock.calls[0][0]).toEqual({ to: APPROVED, subject: rep.subject, html: rep.html, text: rep.text, idempotencyKey: 'hph_weekly_copy__copy-0000-0001' });
+    expect(rep.subject).toBe('THE POWER OF PREMARKET | HPH Weekly Update | 3 December 2026');
+    // the edition's record, its delivery log, the schedule and the case-study history are untouched
+    expect(kept()).toBe(before);
+    const log = fakeDb._get('hphWeeklyCopies/copy-0000-0001');
+    expect(log).toMatchObject({ type: 'hph_weekly_copy', dateKey: DATE, mode: 'original', source: 'stored', byUid: 'boss', status: 'sent', providerId: 're_123', recipient: 'a•••n@example.com', subject: rep.subject });
+    expect(JSON.stringify(log)).not.toContain(APPROVED);
+    // the same request never sends twice, and another copy has to wait a minute
+    await expect(del.sendEditionCopy(ask({ mode: 'original', now: new Date(LATER.getTime() + 5 * 60e3) }))).rejects.toMatchObject({ status: 409 });
+    await expect(del.sendEditionCopy(ask({ mode: 'original', requestId: 'copy-0000-0002', now: new Date(LATER.getTime() + 10e3) }))).rejects.toMatchObject({ status: 429 });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('needs confirmation, a delivered edition, a valid choice and the approved recipient', async () => {
+    await deliver();
+    for (const bad of [{ confirmed: undefined }, { confirmed: 'yes' }, { mode: 'test' }, { mode: undefined }, { dateKey: '../emailLog' }, { requestId: 'x' }]) {
+      await expect(del.sendEditionCopy(ask(bad))).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(del.sendEditionCopy(ask({ dateKey: '2026-12-10' }))).rejects.toMatchObject({ status: 404 });
+    // an edition that was never delivered (failed, or still sending) can't be copied
+    fakeDb._store.set('hphWeeklyReports/2026-12-10', { ...fakeDb._get(`hphWeeklyReports/${DATE}`), dateKey: '2026-12-10', status: 'failed' });
+    await expect(del.sendEditionCopy(ask({ dateKey: '2026-12-10', mode: 'original' }))).rejects.toMatchObject({ status: 404 });
+    // any other address, even one written straight into the database, is refused
+    fakeDb._store.set('adminConfig/hphWeeklyReport', { ...fakeDb._get('adminConfig/hphWeeklyReport'), recipient: 'all-agents@example.com' });
+    await expect(del.sendEditionCopy(ask())).rejects.toMatchObject({ status: 400 });
+    await expect(del.sendEditionCopy(ask({ mode: 'original' }))).rejects.toMatchObject({ status: 400 });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(fakeDb._all('hphWeeklyCopies')).toEqual([]);
+  });
+
+  it('sends the updated design from the edition’s frozen figures: its cutoff, its case studies, nothing later', async () => {
+    const rep = await deliver();
+    // the delivery froze its complete figures (counts only, no identity)
+    const frozen = JSON.parse(rep.figuresJson);
+    expect(frozen.featured.map((c) => c.id)).toEqual(rep.featuredIds);
+    expect(frozen.snapshotAt).toBe(NOW.toISOString());
+    expect(rep.figuresJson).not.toMatch(/SECRET BUYER|buyer@secret|0400|approved\.person|buyerRef/);
+    laterActivity();
+    const before = kept();
+    const p = await del.previewEditionCopy({ dateKey: DATE, mode: 'updated' });
+    expect(p).toMatchObject({ source: 'frozen', cutoff: NOW.toISOString(), subject: rep.subject, featured: ['1 Alpha St, Robina', '2 Beta Rd, Varsity Lakes'] });
+    expect(p.html).not.toMatch(/Later Lane|INTERNAL NOTE|Test email|\[TEST\]/);
+    // the same figures as delivered, in the current template: only the case-study selection note differs
+    expect(withoutSelectionNote(p.html)).toBe(withoutSelectionNote(rep.html));
+    expect(withoutSelectionNote(p.text)).toBe(withoutSelectionNote(rep.text));
+    expect(p.text).toContain('one per agent and never featured before.');
+    expect(kept()).toBe(before);
+    expect(sendEmail).not.toHaveBeenCalled();
+
+    const r = await del.sendEditionCopy(ask({ requestId: 'copy-upd-00001' }));
+    expect(r).toMatchObject({ accepted: true, status: 'sent', mode: 'updated', source: 'frozen' });
+    expect(sendEmail.mock.calls[0][0]).toEqual({ to: APPROVED, subject: rep.subject, html: p.html, text: p.text, idempotencyKey: 'hph_weekly_copy__copy-upd-00001' });
+    expect(kept()).toBe(before);
+  });
+
+  it('rebuilds an edition stored before figures were frozen as of its own cutoff, and only if every stored figure matches', async () => {
+    const rep = await deliver();
+    const fromFrozen = await del.previewEditionCopy({ dateKey: DATE, mode: 'updated' });
+    const legacy = fakeDb._get(`hphWeeklyReports/${DATE}`);
+    delete legacy.figuresJson; // as the 3 December edition was stored
+    fakeDb._store.set(`hphWeeklyReports/${DATE}`, legacy);
+    laterActivity();
+    // the history now holds both campaigns, so a fresh pick would choose others: the copy keeps the edition's own
+    expect(fakeDb._get('adminConfig/hphWeeklyReport').featuredHistory).toEqual(rep.featuredIds);
+    const before = kept();
+    const p = await del.previewEditionCopy({ dateKey: DATE, mode: 'updated' });
+    expect(p.source).toBe('rebuilt');
+    expect(p.featured).toEqual(fromFrozen.featured);
+    // identical to the copy made from the frozen figures: nothing recorded after the cutoff got in, and the photos
+    // are the ones the edition was sent with
+    expect(p.html).toBe(fromFrozen.html);
+    expect(p.text).toBe(fromFrozen.text);
+    expect(kept()).toBe(before);
+
+    // a figure that no longer matches (an opinion excluded after the edition went out): no updated copy at all
+    fakeDb._store.set('offers/o1', { ...fakeDb._get('offers/o1'), reportExclusion: { excluded: true, kind: 'test' } });
+    await expect(del.sendEditionCopy(ask({ requestId: 'copy-legacy-001' }))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/don’t match the edition as sent \(totals\.priceOpinions: \d+ sent, \d+ now/) });
+    fakeDb._store.set('offers/o1', { ...fakeDb._get('offers/o1'), reportExclusion: null });
+    // a featured campaign that can no longer be found
+    fakeDb._store.delete('properties/p2');
+    await expect(del.sendEditionCopy(ask({ requestId: 'copy-legacy-002' }))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/can no longer be found/) });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(fakeDb._all('hphWeeklyCopies')).toEqual([]);
+    // the original is still there to send
+    await expect(del.sendEditionCopy(ask({ requestId: 'copy-legacy-003', mode: 'original' }))).resolves.toMatchObject({ accepted: true, source: 'stored' });
+  });
+
+  it('never affects the scheduled delivery or the case-study selection', async () => {
+    const rep = await deliver();
+    await del.sendEditionCopy(ask({ requestId: 'copy-sched-001' }));
+    await del.sendEditionCopy(ask({ requestId: 'copy-sched-002', mode: 'original', now: new Date(LATER.getTime() + 2 * 60e3) }));
+    expect(fakeDb._all('hphWeeklyCopies')).toHaveLength(2);
+    const c = fakeDb._get('adminConfig/hphWeeklyReport');
+    expect(c.featuredHistory).toEqual(rep.featuredIds);
+    expect(c.lastRun).toMatchObject({ outcome: 'sent', dateKey: DATE });
+    expect(c.lastTest).toBeUndefined();
+    expect((await del.getDeliveryActivity({ now: LATER })).find((d) => d.dateKey === DATE)).toMatchObject({ status: 'sent', providerId: 're_123' });
+    // next Thursday's delivery runs as normal and never repeats the edition's case studies
+    sendEmail.mockClear();
+    expect(await del.runScheduledDelivery({ now: new Date('2026-12-09T22:00:00Z'), sleep: noSleep })).toMatchObject({ status: 'sent', dateKey: '2026-12-10', attempts: 1 });
+    expect(sendEmail.mock.calls[0][0]).toMatchObject({ to: APPROVED, idempotencyKey: 'hph_weekly__2026-12-10' });
+    expect(fakeDb._get('hphWeeklyReports/2026-12-10').featuredIds.filter((id) => rep.featuredIds.includes(id))).toEqual([]);
+  });
+});
+
 /* ───────────────────────── routes ───────────────────────── */
 describe('routes', () => {
   const req = (url, { uid, method = 'GET', body, auth } = {}) => new Request(`http://localhost${url}`, {
@@ -747,6 +964,35 @@ describe('routes', () => {
     expect(bad.status).toBe(400);
     const off = await admin.PUT(req('/api/admin/hph-weekly-report', { uid: 'boss', method: 'PUT', body: { enabled: false } }));
     expect((await off.json()).enabled).toBe(false);
+  });
+
+  it('the copy route is super-admin only, previews without writing, and sends only when confirmed', async () => {
+    const url = '/api/admin/hph-weekly-report/copy';
+    for (const [fn, method] of [[copyRoute.GET, 'GET'], [copyRoute.POST, 'POST']]) {
+      expect((await fn(req(`${url}?dateKey=2026-12-03&mode=original`, { method, body: method === 'GET' ? undefined : {} }))).status).toBe(401);
+      expect((await fn(req(`${url}?dateKey=2026-12-03&mode=original`, { uid: 'agent', method, body: method === 'GET' ? undefined : {} }))).status).toBe(403);
+    }
+    await del.runScheduledDelivery({ now: NOW, sleep: noSleep });
+    sendEmail.mockClear();
+    const before = JSON.stringify([...fakeDb._store.entries()]);
+    const pv = await copyRoute.GET(req(`${url}?dateKey=2026-12-03&mode=updated`, { uid: 'boss' }));
+    const out = await pv.json();
+    expect(pv.status).toBe(200);
+    expect(out).toMatchObject({ mode: 'updated', source: 'frozen', subject: 'THE POWER OF PREMARKET | HPH Weekly Update | 3 December 2026' });
+    expect(JSON.stringify(out)).not.toContain(APPROVED);
+    expect((await copyRoute.GET(req(`${url}?dateKey=2026-12-10&mode=updated`, { uid: 'boss' }))).status).toBe(404);
+    expect(JSON.stringify([...fakeDb._store.entries()])).toBe(before);
+    const body = { requestId: 'copy-route-0001', dateKey: '2026-12-03', mode: 'original' };
+    expect((await copyRoute.POST(req(url, { uid: 'boss', method: 'POST', body }))).status).toBe(400); // not confirmed
+    const sent = await copyRoute.POST(req(url, { uid: 'boss', method: 'POST', body: { ...body, confirmed: true } }));
+    expect(sent.status).toBe(200);
+    const s = await sent.json();
+    expect(s).toMatchObject({ success: true, recipient: 'a•••n@example.com', mode: 'original' });
+    expect(JSON.stringify(s)).not.toContain(APPROVED);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    // the panel lists the copy separately from the deliveries
+    const g = await (await admin.GET(req('/api/admin/hph-weekly-report', { uid: 'boss' }))).json();
+    expect(g.copies).toEqual([expect.objectContaining({ dateKey: '2026-12-03', mode: 'original', status: 'sent', recipient: 'a•••n@example.com' })]);
   });
 
   it('the cron route needs the cron secret and does nothing outside the delivery hour', async () => {

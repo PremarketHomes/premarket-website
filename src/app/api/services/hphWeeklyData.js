@@ -128,3 +128,22 @@ export async function loadHphSnapshot(db, { now = new Date(), officeId = HPH_OFF
     pricing: { retailCampaignPrice: oai.retailCampaignPrice ?? null, retailCampaignPayer: oai.retailCampaignPayer ?? null },
   };
 }
+
+/**
+ * The snapshot as it stood at `at` (an ISO time): price opinions, registrations and views recorded after it, and
+ * campaigns created after it, are dropped, and snapshotAt becomes `at`. Used to rebuild a past edition from its own
+ * reporting cutoff, so nothing that happened later can reach it. Records without a time are dropped too (a campaign
+ * without a creation time is kept: it can't have been created after the cutoff in any way we can tell).
+ */
+export function snapshotAsOf(snap, at) {
+  const end = Date.parse(at);
+  if (!Number.isFinite(end)) throw new Error('snapshotAsOf: invalid cutoff');
+  const notAfter = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) && t <= end; };
+  return {
+    ...snap,
+    snapshotAt: new Date(end).toISOString(),
+    properties: (snap.properties || []).filter((p) => !p.createdAt || notAfter(p.createdAt)),
+    opinions: (snap.opinions || []).filter((o) => notAfter(o.createdAt)),
+    views: (snap.views || []).filter((v) => notAfter(v.at)),
+  };
+}
