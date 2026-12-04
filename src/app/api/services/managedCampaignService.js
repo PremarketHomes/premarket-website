@@ -743,8 +743,11 @@ export async function listOfficeCampaigns(db, officeId, { withStats = false } = 
 
 /**
  * A BSO's own portfolio: the campaigns they are assigned to manage (whose selling agent is still in their office), plus
- * campaigns they own (e.g. older campaigns uploaded under their own account for another agent). Nothing else: not other
- * BSOs' campaigns, not other campaigns of the same agents, not team campaigns.
+ * campaigns they own (e.g. older campaigns uploaded under their own account for another agent), plus, when the BSO is
+ * also a manager of their team (teams/{id}.managerUids, live managedTeamOf check), every campaign of THAT team, exactly
+ * as the team manager's Dashboard lists them. Each campaign appears once: its strongest access wins (owner, then bso,
+ * then teamManager). Nothing else: not other BSOs' campaigns, not other campaigns of the same agents, not other teams.
+ * Every action on a listed campaign is still authorised per request by resolveCampaignRole.
  */
 export async function listBsoCampaigns(db, actorUid) {
   const access = await getBsoAccess(db, actorUid);
@@ -770,6 +773,13 @@ export async function listBsoCampaigns(db, actorUid) {
     if (d.data().hidden === true || out.has(d.id)) continue;
     out.set(d.id, { ...toCampaignSummary(d.id, d.data(), users, profiles, testIds), access: 'owner', views: viewsOf(d.data()) });
   }
+  // A BSO who also manages their team: that team's campaigns too (never another team's; nothing for an invited account).
+  const team = await managedTeamOf(db, { actorUid, actor: users.get(actorUid) || null });
+  if (team) {
+    for (const c of await teamCampaignSummaries(db, { team, actorUid, users, profiles, testIds })) {
+      if (!out.has(c.id)) out.set(c.id, c);
+    }
+  }
   // Counts only (never the opinions themselves), for the BSO dashboard's figures. The BSO already has report access to
   // every campaign listed here.
   const opinions = await countOpinions(db, [...out.keys()]);
@@ -777,10 +787,35 @@ export async function listBsoCampaigns(db, actorUid) {
     c.opinions = opinions.get(id) || 0;
     c.teamTheme = themeOf(c.sellingAgent?.uid);
   }
-  return { office: { id: access.officeId, name: access.officeName }, campaigns: [...out.values()].sort(byNewest) };
+  return { office: { id: access.officeId, name: access.officeName }, team: team ? { id: team.id, name: team.name || '' } : null, campaigns: [...out.values()].sort(byNewest) };
 }
 
 const viewsOf = (p) => (Number.isFinite(Number(p.stats?.views)) ? Number(p.stats.views) : 0);
+
+/**
+ * Every non-hidden campaign of `team` (the team the actor manages, already verified by managedTeamOf) as summaries with
+ * views and access 'owner' | 'teamManager'. Same rule as teamAccess.isTeamCampaign: owned by a team member (an agent),
+ * or the roster selling agent is one. `users` = every user of the team's office. Shared by the team manager's Dashboard
+ * and the Dashboard of a BSO who also manages a team, so both always list exactly the same campaigns.
+ */
+async function teamCampaignSummaries(db, { team, actorUid, users, profiles, testIds }) {
+  const inTeam = (uid) => !!uid && users.get(uid)?.teamId === team.id;
+  const campaigns = [];
+  for (const ids of chunk([...users.keys()], 10)) {
+    const snap = await db.collection('properties').where('userId', 'in', ids).get();
+    for (const d of snap.docs) {
+      const p = d.data();
+      if (p.hidden === true) continue;
+      const c = toCampaignSummary(d.id, p, users, profiles, testIds);
+      const ownerInTeam = inTeam(p.userId) && isAgentUser(users.get(p.userId));
+      if (!ownerInTeam && !(p.agentId && inTeam(c.sellingAgent?.uid))) continue;
+      c.access = p.userId === actorUid ? 'owner' : 'teamManager';
+      c.views = viewsOf(p);
+      campaigns.push(c);
+    }
+  }
+  return campaigns;
+}
 
 /**
  * A team manager's Dashboard: every non-hidden campaign of the team they manage (owned by a team member, or whose
@@ -798,23 +833,8 @@ export async function listTeamManagerCampaigns(db, actorUid) {
   const testIds = await loadTestCampaignIds(db);
   const users = new Map(usersSnap.docs.map((d) => [d.id, d.data()]));
   const themeOf = await sellingAgentThemeLookup(db, { users, officeActive: true }); // managedTeamOf required an active office
-  const inTeam = (uid) => !!uid && users.get(uid)?.teamId === team.id;
-  const campaigns = [];
-  for (const ids of chunk([...users.keys()], 10)) {
-    const snap = await db.collection('properties').where('userId', 'in', ids).get();
-    for (const d of snap.docs) {
-      const p = d.data();
-      if (p.hidden === true) continue;
-      const c = toCampaignSummary(d.id, p, users, profiles, testIds);
-      // Same rule as isTeamCampaign: owned by a team member (an agent), or the roster selling agent is one.
-      const ownerInTeam = inTeam(p.userId) && isAgentUser(users.get(p.userId));
-      if (!ownerInTeam && !(p.agentId && inTeam(c.sellingAgent?.uid))) continue;
-      c.access = p.userId === actorUid ? 'owner' : 'teamManager';
-      c.views = viewsOf(p);
-      c.teamTheme = themeOf(c.sellingAgent?.uid);
-      campaigns.push(c);
-    }
-  }
+  const campaigns = await teamCampaignSummaries(db, { team, actorUid, users, profiles, testIds });
+  for (const c of campaigns) c.teamTheme = themeOf(c.sellingAgent?.uid);
   const opinions = await countOpinions(db, campaigns.map((c) => c.id));
   for (const c of campaigns) c.opinions = opinions.get(c.id) || 0;
   return { team: { id: team.id, name: team.name || '' }, campaigns: campaigns.sort(byNewest) };

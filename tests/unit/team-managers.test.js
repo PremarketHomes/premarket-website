@@ -49,7 +49,17 @@ const fakeDb = {
 };
 vi.mock('../../src/app/firebase/adminApp', () => ({ adminDb: new Proxy({}, { get: (_, p) => fakeDb[p] }) }));
 vi.mock('firebase-admin/firestore', () => ({ FieldValue: { serverTimestamp: () => 'TS', delete: () => DELETE, arrayRemove: (v) => v } }));
-vi.mock('firebase-admin/auth', () => ({ getAuth: () => ({ getUser: async (uid) => ({ uid, disabled: false }) }) }));
+const mockDisabledAuth = new Set(); // uids whose sign-in account is disabled
+vi.mock('firebase-admin/auth', () => ({
+  getAuth: () => ({
+    getUser: async (uid) => ({ uid, disabled: mockDisabledAuth.has(uid), emailVerified: true }),
+    getUserByEmail: async (email) => {
+      const uid = Object.keys(store.users).find((k) => store.users[k].email?.toLowerCase() === email);
+      if (!uid) throw Object.assign(new Error('no user'), { code: 'auth/user-not-found' });
+      return { uid, disabled: mockDisabledAuth.has(uid) };
+    },
+  }),
+}));
 const mockGatherReport = vi.fn(async () => {});
 vi.mock('../../src/app/api/services/reportService', () => ({ gatherReport: (...a) => mockGatherReport(...a) }));
 vi.mock('../../src/app/api/services/resendService', () => ({ sendEmail: vi.fn(), sendTeamInviteEmail: vi.fn(), sendPropertyReadyEmail: vi.fn() }));
@@ -77,6 +87,7 @@ const prop = (userId, address, extra = {}) => ({ userId, formattedAddress: addre
 beforeEach(() => {
   process.env.MANAGED_CAMPAIGNS_ENABLED = '1';
   mockGatherReport.mockClear();
+  mockDisabledAuth.clear();
   store = {
     officeAdminInfo: {
       [HPH]: { name: 'Harcourts Property Hub', status: 'active', officeAdminUids: ['jess'], bsoUids: ['peta', 'bailey'] },
@@ -203,6 +214,16 @@ describe('emailing a report', () => {
   it('ordinary members are still refused; the owner keeps sending anywhere', async () => {
     expect((await send('mitch', 'mitch@hph.test')).status).toBe(403);
     expect((await send('estelle', 'vendor@example.com')).status).toBe(200);
+  });
+  it('a disabled account never receives the report (it lists registered buyers\' contact details)', async () => {
+    mockDisabledAuth.add('mitch'); // the selling agent's sign-in is disabled
+    expect((await teamManagerReportRecipients(fakeDb, { uid: 'erika', property: P('placid') })).map((x) => x.role)).toEqual(['me']);
+    expect((await send('erika', 'mitch@hph.test')).status).toBe(403);
+    expect((await send('estelle', 'mitch@hph.test')).status).toBe(403); // the owner typing a disabled colleague's address
+    store.users.bailey.deactivated = true; // flagged on the Premarket record only
+    expect((await send('estelle', 'bailey@hph.test')).status).toBe(403);
+    expect((await send('estelle', 'vendor@example.com')).status).toBe(200); // addresses outside Premarket are unaffected
+    expect(mockGatherReport).toHaveBeenCalledTimes(1);
   });
   it('recipients: the roster selling agent, never the uploader', async () => {
     const r = await teamManagerReportRecipients(fakeDb, { uid: 'estelle', property: P('petaForMitch') });
