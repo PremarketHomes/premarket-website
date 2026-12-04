@@ -1,7 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const state = { offers: {}, properties: {}, users: {}, emailLog: {} };
+const state = { offers: {}, properties: {}, users: {}, emailLog: {}, adminAlerts: {} };
 const DELETE_FIELD = Symbol('delete-field');
+// Firebase sign-in accounts by uid (default: enabled, verified). `authFailure` simulates Auth being unavailable.
+const authState = { disabled: new Set(), missing: new Set(), authFailure: false };
+vi.mock('firebase-admin/auth', () => ({
+  getAuth: () => ({
+    getUser: async (uid) => {
+      if (authState.authFailure) throw Object.assign(new Error('auth unavailable'), { code: 'auth/internal-error' });
+      if (authState.missing.has(uid)) throw Object.assign(new Error('no user'), { code: 'auth/user-not-found' });
+      return { uid, disabled: authState.disabled.has(uid), emailVerified: true };
+    },
+  }),
+}));
 
 function applyUpdates(collectionName, id, updates) {
   const current = { ...state[collectionName][id] };
@@ -22,6 +33,10 @@ function makeDocRef(collectionName, id) {
     }),
     update: vi.fn(async (updates) => {
       applyUpdates(collectionName, id, updates);
+    }),
+    set: vi.fn(async (data) => {
+      state[collectionName] = state[collectionName] || {};
+      state[collectionName][id] = { ...data };
     }),
   };
 }
@@ -79,6 +94,10 @@ function resetState() {
     'agent-1': { email: 'agent@example.com', firstName: 'Alex' },
   };
   state.emailLog = {};
+  state.adminAlerts = {};
+  authState.disabled = new Set();
+  authState.missing = new Set();
+  authState.authFailure = false;
 }
 
 describe('POST /api/offers/notify-interest', () => {
@@ -280,6 +299,87 @@ describe('POST /api/offers/notify-interest', () => {
       state.emailLog['interest_notify__prop-1'] = { windowStartMs: Date.now() - 61 * 60 * 1000, count: 60 };
       expect(await (await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }))).json()).toEqual({ sent: true });
       expect(sendNewBuyerInterestEmail).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('a disabled owner never receives buyer contact details', () => {
+    const BUYER_VALUES = ['Jane Buyer', 'jane@example.com', '0400 000 000'];
+
+    it.each([
+      ['sign-in account disabled', () => authState.disabled.add('agent-1'), 'auth-disabled'],
+      ['sign-in account deleted', () => authState.missing.add('agent-1'), 'no-auth-account'],
+      ['Premarket record flagged disabled', () => { state.users['agent-1'].disabled = true; }, 'account-disabled'],
+      ['Premarket record deactivated', () => { state.users['agent-1'].deactivated = true; }, 'account-disabled'],
+      ['account status suspended', () => { state.users['agent-1'].accountStatus = 'suspended'; }, 'account-suspended'],
+    ])('%s, no authorised replacement: suppressed, admin alert without buyer details, registration kept', async (_n, disable, reason) => {
+      const { POST } = await import('../../src/app/api/offers/notify-interest/route');
+      const { sendNewBuyerInterestEmail } = await import('../../src/app/api/services/resendService');
+      disable();
+      const res = await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }));
+      expect(await res.json()).toEqual({ skipped: true }); // same answer as every other skip: nothing to probe
+      expect(sendNewBuyerInterestEmail).not.toHaveBeenCalled();
+
+      const alert = state.adminAlerts['buyerInterestUndelivered__offer-1'];
+      expect(alert).toMatchObject({ type: 'buyer-interest-undelivered', propertyId: 'prop-1', offerId: 'offer-1', intendedRecipientUid: 'agent-1', reason, status: 'open' });
+      const alertText = JSON.stringify(alert);
+      for (const v of BUYER_VALUES) expect(alertText).not.toContain(v);
+      expect(Object.keys(alert).some((k) => /buyer|phone|email|amount|price/i.test(k))).toBe(false);
+
+      // The registration is untouched and stays retryable (not marked notified, claim released, cap not consumed).
+      expect(state.offers['offer-1']).toMatchObject({ buyerName: 'Jane Buyer', buyerEmail: 'jane@example.com', buyerPhone: '0400 000 000' });
+      expect(state.offers['offer-1'].interestNotifiedAt).toBeUndefined();
+      expect(state.offers['offer-1'].interestNotifyingSince).toBeUndefined();
+      expect(state.emailLog['interest_notify__prop-1']).toBeUndefined();
+    });
+
+    it('a retry of the same registration keeps one alert (no duplicates) and still sends nothing', async () => {
+      const { POST } = await import('../../src/app/api/offers/notify-interest/route');
+      const { sendNewBuyerInterestEmail } = await import('../../src/app/api/services/resendService');
+      authState.disabled.add('agent-1');
+      await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }));
+      await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }));
+      expect(Object.keys(state.adminAlerts)).toEqual(['buyerInterestUndelivered__offer-1']);
+      expect(state.adminAlerts['buyerInterestUndelivered__offer-1'].lastSeenAt).toBeDefined();
+      expect(sendNewBuyerInterestEmail).not.toHaveBeenCalled();
+    });
+
+    it('once the owner is enabled again the same registration can still be delivered (nothing was lost)', async () => {
+      const { POST } = await import('../../src/app/api/offers/notify-interest/route');
+      const { sendNewBuyerInterestEmail } = await import('../../src/app/api/services/resendService');
+      authState.disabled.add('agent-1');
+      await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }));
+      authState.disabled.delete('agent-1');
+      expect(await (await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }))).json()).toEqual({ sent: true });
+      expect(sendNewBuyerInterestEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('an invited (not yet activated) owner is still notified, exactly as before', async () => {
+      const { POST } = await import('../../src/app/api/offers/notify-interest/route');
+      state.users['agent-1'].accountStatus = 'invited';
+      expect(await (await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }))).json()).toEqual({ sent: true });
+      expect(state.adminAlerts).toEqual({});
+    });
+
+    it('Auth unavailable: nothing is sent, nothing is assumed, and the registration can be retried', async () => {
+      const { POST } = await import('../../src/app/api/offers/notify-interest/route');
+      const { sendNewBuyerInterestEmail } = await import('../../src/app/api/services/resendService');
+      authState.authFailure = true;
+      expect((await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }))).status).toBe(500);
+      expect(sendNewBuyerInterestEmail).not.toHaveBeenCalled();
+      expect(state.offers['offer-1'].interestNotifyingSince).toBeUndefined();
+      authState.authFailure = false;
+      expect(await (await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }))).json()).toEqual({ sent: true });
+    });
+
+    it('the email never carries a price, even when the registration document has one', async () => {
+      const { POST } = await import('../../src/app/api/offers/notify-interest/route');
+      const { sendNewBuyerInterestEmail } = await import('../../src/app/api/services/resendService');
+      state.offers['offer-1'].offerAmount = 1234567;
+      await POST(makeRequest({ offerId: 'offer-1', propertyId: 'prop-1' }));
+      const args = sendNewBuyerInterestEmail.mock.calls[0][0];
+      expect(JSON.stringify(args)).not.toContain('1234567');
+      expect(Object.keys(args).some((k) => /amount|price/i.test(k))).toBe(false);
+      expect(args.deliveredAs).toBe('owner');
     });
   });
 });

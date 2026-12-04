@@ -1,6 +1,7 @@
 import { loadBuyerProfiles } from './publicProfileService';
 import { areActiveTeamPeers, isTeamManagerFor, sellingAgentOfProperty } from './teamAccess';
 import { isActiveBso } from './bsoService';
+import { contactEligibility } from './buyerContactRecipients';
 import { redactLikesForTeam, redactPropertyForTeam } from './teamRedaction';
 import { separateOpinions } from './opinionPrivacy';
 import { loadChannelReport } from './channelAttribution';
@@ -179,7 +180,10 @@ export async function teamManagerReportRecipients(db, { uid, property }) {
   const name = (u) => `${u?.firstName || ''} ${u?.lastName || ''}`.trim();
   const out = [];
   const agent = await sellingAgentOfProperty(db, { property, owner });
-  if (agent?.user?.email) out.push({ email: agent.user.email, name: name(agent.user), role: 'sellingAgent' });
+  // The report lists registered buyers' contact details: never offered to a disabled account (buyerContactRecipients.js).
+  if (agent?.user?.email && (await contactEligibility(agent.uid, agent.user)).ok) {
+    out.push({ email: agent.user.email, name: name(agent.user), role: 'sellingAgent' });
+  }
   if (requester?.email && !out.some((r) => r.email.toLowerCase() === requester.email.toLowerCase())) {
     out.push({ email: requester.email, name: name(requester), role: 'me' });
   }

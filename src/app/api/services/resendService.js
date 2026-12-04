@@ -283,7 +283,15 @@ export async function sendNewBuyerInterestEmail({
   buyerType,
   isFirstHomeBuyer,
   isInvestor,
+  // 'owner' (default) | 'managingBso' | 'teamManager': a replacement recipient when the owner's account is disabled
+  // (buyerContactRecipients.js). Only changes the "why you're receiving this" line.
+  deliveredAs = 'owner',
 }) {
+  const reasonLine = deliveredAs === 'managingBso'
+    ? "You're receiving this as the campaign's managing BSO, because the listing account can no longer receive Premarket notifications."
+    : deliveredAs === 'teamManager'
+      ? "You're receiving this as a manager of the campaign's team, because the listing account can no longer receive Premarket notifications."
+      : "You're receiving this because a buyer registered interest in your property on Premarket.";
   const actionLabel = NEXT_ACTION_LABELS[nextAction] || NEXT_ACTION_LABELS.contact;
   const timeframeLabel = TIMEFRAME_LABELS[timeframe];
   const financeLabel = FINANCE_LABELS[buyerType];
@@ -355,7 +363,7 @@ export async function sendNewBuyerInterestEmail({
     `Contact ${buyerName || 'the buyer'} directly, or view the full registration in your Premarket dashboard:`,
     dashboardUrl,
     '',
-    "You're receiving this because a buyer registered interest in your property on Premarket.",
+    reasonLine,
   ].filter((line) => line !== null);
 
   // Header values must stay on one line, whatever the buyer typed.
@@ -367,7 +375,7 @@ export async function sendNewBuyerInterestEmail({
     html: wrapPlainNotification({
       previewText: `${safeName} registered interest in ${safeAddress}`,
       bodyHTML,
-      reason: "You're receiving this because a buyer registered interest in your property on Premarket.",
+      reason: reasonLine,
     }),
     text: plainTextLines.join('\n'),
   });

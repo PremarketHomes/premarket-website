@@ -293,4 +293,19 @@ describe('sendNewBuyerInterestEmail', () => {
     });
     expect(sentEmails[0].from).toBe('Premarket <no-reply@mail.premarket.homes>');
   });
+
+  it('a replacement recipient (owner account disabled) is told why they received it; the owner\'s email is unchanged', async () => {
+    const { sendNewBuyerInterestEmail } = await import('../../src/app/api/services/resendService');
+    const base = { agentEmail: 'agent@example.com', propertyAddress: '1 Example St', propertyId: 'prop-1', buyerName: 'Jane Buyer', nextAction: 'contact' };
+    await sendNewBuyerInterestEmail(base);
+    await sendNewBuyerInterestEmail({ ...base, deliveredAs: 'managingBso' });
+    await sendNewBuyerInterestEmail({ ...base, deliveredAs: 'teamManager' });
+    const [owner, bso, manager] = sentEmails;
+    expect(owner.text).toContain("You're receiving this because a buyer registered interest in your property on Premarket.");
+    expect(bso.text).toContain("as the campaign's managing BSO");
+    expect(bso.html).toMatch(/as the campaign(&#0?39;|'|&apos;)s managing BSO/);
+    expect(manager.text).toContain("as a manager of the campaign's team");
+    for (const e of [bso, manager]) expect(e.text).not.toContain('your property on Premarket');
+    expect(new Set(sentEmails.map((e) => e.subject)).size).toBe(1); // same subject and content otherwise
+  });
 });

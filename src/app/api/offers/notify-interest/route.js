@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminDb } from '../../../firebase/adminApp';
 import { FieldValue } from 'firebase-admin/firestore';
 import { sendNewBuyerInterestEmail } from '../../services/resendService';
+import { resolveBuyerContactRecipient, recordAdminAlert } from '../../services/buyerContactRecipients';
 
 // How long a claimed-but-unfinished notification attempt blocks a retry.
 // Covers the real double-click/rapid-retry race this exists for, without
@@ -124,21 +125,26 @@ export async function POST(req) {
       return NextResponse.json(SKIPPED);
     }
     const property = propertySnap.data();
+    const propertyAddress =
+      property.formattedAddress || property.address || property.location?.suburb || 'their property';
 
-    const agentUserId = property.userId;
-    if (!agentUserId) {
-      console.log(`notify-interest: skipped for offer ${offerId} (no owning agent on property ${propertyId})`);
+    // This email carries the buyer's name, email and phone, so it only ever goes to an account that may receive them:
+    // the owner, or (when the owner's account is disabled) the campaign's managing BSO or a manager of its team
+    // (buyerContactRecipients.js). Nobody eligible: nothing is sent, and an admin alert WITHOUT buyer details is
+    // recorded so the registration is followed up. The registration itself is already saved and stays in the report.
+    const recipient = await resolveBuyerContactRecipient(adminDb, { property });
+    if (!recipient.uid) {
+      await recordAdminAlert(adminDb, `buyerInterestUndelivered__${offerId}`, {
+        type: 'buyer-interest-undelivered', propertyId, offerId, propertyAddress,
+        intendedRecipientUid: property.userId || null, reason: recipient.ownerReason || 'no-owner',
+        message: 'A buyer registered serious interest, but the campaign owner cannot receive buyer contact details and no authorised replacement (managing BSO or team manager) is available. Review the registration in the campaign report.',
+      });
+      console.warn(`notify-interest: SUPPRESSED for offer ${offerId} (property ${propertyId}): owner ${property.userId || 'none'} cannot receive buyer contact details (${recipient.ownerReason}) and no authorised replacement exists; admin alert recorded`);
       await offerRef.update({ interestNotifyingSince: FieldValue.delete() });
       return NextResponse.json(SKIPPED);
     }
-
-    const userSnap = await adminDb.collection('users').doc(agentUserId).get();
-    if (!userSnap.exists || !userSnap.data()?.email) {
-      console.log(`notify-interest: skipped for offer ${offerId} (agent ${agentUserId} has no email on file)`);
-      await offerRef.update({ interestNotifyingSince: FieldValue.delete() });
-      return NextResponse.json(SKIPPED);
-    }
-    const agent = userSnap.data();
+    const agent = recipient.user;
+    const agentUserId = recipient.uid;
 
     if (!(await allowPropertyNotification(propertyId))) {
       console.log(`notify-interest: throttled for offer ${offerId} (property ${propertyId} reached ${NOTIFY_MAX_PER_HOUR}/hour)`);
@@ -150,14 +156,14 @@ export async function POST(req) {
     // property page — it has no bearing on what the agent who owns this
     // exact listing is shown in their own inbox. The agent already knows
     // the full address; hiding it here only made the notification less
-    // useful, so this always resolves the fullest address available,
-    // regardless of that flag.
-    const propertyAddress =
-      property.formattedAddress || property.address || property.location?.suburb || 'their property';
+    // useful, so this always resolves the fullest address available
+    // (propertyAddress above), regardless of that flag.
 
+    // Registration fields only: never a price (anonymous price opinions and registered identities stay separate).
     await sendNewBuyerInterestEmail({
       agentEmail: agent.email,
       agentFirstName: agent.firstName,
+      deliveredAs: recipient.kind,
       propertyAddress,
       propertyId,
       offerId,
@@ -179,7 +185,16 @@ export async function POST(req) {
       interestNotifyingSince: FieldValue.delete(),
     });
 
-    console.log(`notify-interest: sent for offer ${offerId} to agent ${agentUserId} (property ${propertyId})`);
+    if (recipient.kind !== 'owner') {
+      await recordAdminAlert(adminDb, `buyerInterestRerouted__${offerId}`, {
+        type: 'buyer-interest-rerouted', propertyId, offerId, propertyAddress,
+        intendedRecipientUid: property.userId || null, reason: recipient.ownerReason || null,
+        deliveredToUid: agentUserId, deliveredAs: recipient.kind,
+        message: 'The campaign owner cannot receive buyer contact details, so this registration was sent to an authorised replacement (managing BSO or team manager). Consider transferring the campaign to an active agent.',
+      });
+    }
+
+    console.log(`notify-interest: sent for offer ${offerId} to ${recipient.kind} ${agentUserId} (property ${propertyId})`);
     return NextResponse.json({ sent: true });
   } catch (error) {
     console.error('notify-interest error:', error);

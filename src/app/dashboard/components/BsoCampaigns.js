@@ -13,7 +13,8 @@ import { teamRowStyle, TeamAccentRule, TeamLabel } from '../../components/TeamCa
 /**
  * The BSO's campaigns, shown on their Dashboard (formerly the separate "My Campaigns" page). Everything comes from
  * GET /api/bso/campaigns, which the server limits to the campaigns this BSO manages (managedByUid, whoever uploaded
- * them) plus any they own. Every action goes through the same server routes and permission checks as before.
+ * them) plus any they own, plus, for a BSO who also manages their team, that team's campaigns (marked "Team campaign").
+ * Every action goes through the same server routes and permission checks as before.
  */
 
 // Last role the server confirmed for this user on this device: a display hint only (which layout to hold while the
@@ -83,7 +84,8 @@ export function useBsoDashboard({ uid, officeId, authLoading, isOfficeAdmin = fa
       if (!res.ok) throw new Error(`campaigns ${res.status}`);
       const body = await res.json();
       writeRoleHint(uid, 'bso');
-      setState({ role: 'bso', status: 'ready', office: body.office, campaigns: body.campaigns || [] });
+      // `team`: set when this BSO also manages their team (its campaigns are in the list, marked "Team campaign").
+      setState({ role: 'bso', status: 'ready', office: body.office, team: body.team || null, campaigns: body.campaigns || [] });
     } catch (err) {
       // Unknown failure: a known BSO, office admin or team manager sees the campaign error (with retry); anyone else the agent dashboard, as before.
       const office = err?.role === 'office' || hint === 'office';
@@ -214,6 +216,9 @@ export function BsoCampaignList({ campaigns, tab = 'overview', onChanged }) {
               </div>
               <div className="flex flex-wrap gap-1.5 sm:w-28">
                 <span className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-full ${cls}`}>{label}</span>
+                {c.access === 'teamManager' && (
+                  <span data-testid="bso-campaign-team" className="inline-flex px-2 py-0.5 text-xs font-semibold rounded-full bg-indigo-50 text-indigo-700" title="A campaign of the team you manage">Team campaign</span>
+                )}
               </div>
               <div className="flex flex-wrap gap-2 sm:justify-end sm:max-w-md">
                 <button onClick={() => copyLink(c)} className={`${btn} text-orange-600 hover:bg-orange-50`}><Copy className="w-3.5 h-3.5" /> Copy buyer link</button>

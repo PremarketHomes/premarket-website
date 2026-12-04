@@ -3,6 +3,7 @@ import { adminDb } from '../../firebase/adminApp';
 import { verifyAuth } from '../middleware/auth';
 import { getPropertyReportAccess, canManageProperty, teamManagerReportRecipients } from '../services/propertyAccessService';
 import { gatherReport } from '../services/reportService';
+import { disabledAccountForEmail } from '../services/buyerContactRecipients';
 
 export async function POST(request) {
   try {
@@ -33,6 +34,12 @@ export async function POST(request) {
       if (!allowed.some((r) => r.email.toLowerCase() === String(email).trim().toLowerCase())) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
+    }
+
+    // The report lists registered buyers' contact details: never to an address that belongs to a disabled Premarket
+    // account, whoever typed it (buyerContactRecipients.js). Addresses outside Premarket are unaffected.
+    if (await disabledAccountForEmail(adminDb, email)) {
+      return NextResponse.json({ error: 'This address belongs to a Premarket account that is no longer active, so the report cannot be sent to it.' }, { status: 403 });
     }
 
     await gatherReport(email, propertyId, name);

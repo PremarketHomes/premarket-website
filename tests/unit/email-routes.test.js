@@ -3,7 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Mock firebase-admin/auth
 const mockVerifyIdToken = vi.fn();
 vi.mock('firebase-admin/auth', () => ({
-  getAuth: () => ({ verifyIdToken: mockVerifyIdToken }),
+  getAuth: () => ({
+    verifyIdToken: mockVerifyIdToken,
+    // send-report refuses addresses of disabled Premarket accounts; these tests send to addresses outside Premarket.
+    getUserByEmail: async () => { throw Object.assign(new Error('no user'), { code: 'auth/user-not-found' }); },
+  }),
 }));
 
 // Mock adminDb
