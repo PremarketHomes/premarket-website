@@ -16,9 +16,6 @@ export default function PublicFooter() {
           />
 
           <nav className="flex flex-wrap justify-center gap-6 mb-8 text-sm font-medium text-slate-600">
-            <Link href="/listings" className="hover:text-slate-900 transition-colors">
-              Browse Properties
-            </Link>
             <Link href="/v2" className="hover:text-slate-900 transition-colors">
               For Agents
             </Link>

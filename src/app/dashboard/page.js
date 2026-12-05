@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
 import { authFetch } from '../utils/authFetch';
-import { isBuyerOnly } from '../utils/roles';
+import { isBuyerOnly, BUYER_HOME } from '../utils/roles';
 import { teamPropertiesFrom, listForView, computeStats } from '../utils/teamPortfolio';
 import { knownTeamTheme, teamAccentStyle, campaignAccentStyle } from '../utils/teamTheme';
 import { fetchCampaignThemes } from '../utils/fetchCampaignThemes';
@@ -1211,10 +1211,10 @@ function DashboardPage() {
     }
   }, [user, loading, router]);
 
-  // Buyers belong on /buyer-dashboard, not the agent dashboard
+  // Legacy buyer-only accounts have no dashboard (buyer accounts were retired)
   useEffect(() => {
     if (!loading && userData && isBuyerOnly(userData)) {
-      router.replace('/buyer-dashboard');
+      router.replace(BUYER_HOME);
     }
   }, [loading, userData, router]);
 

@@ -58,6 +58,16 @@ const nextConfig = {
         destination: '/',
         permanent: false,
       },
+      // Legacy buyer accounts and browsing were retired (private-campaign privacy fix, Dec 2026): buyers reach a
+      // campaign only through its link, and price opinions / registrations need no account. Old links, bookmarks and
+      // search results land somewhere useful instead of a 404. Agent sign-up is /join (unchanged).
+      { source: '/signup', destination: '/join', permanent: false },
+      { source: '/buyer-dashboard', destination: '/', permanent: false },
+      { source: '/buyer-dashboard/:path*', destination: '/', permanent: false },
+      { source: '/listings', destination: '/', permanent: false },
+      // The public TV display pages listed campaigns straight from the database (0 visits in the 32 days before
+      // retirement).
+      { source: '/tv/:path*', destination: '/', permanent: false },
       // The BSO "My Campaigns" page became the BSO's Dashboard. Old links and bookmarks land there (query kept).
       {
         source: '/dashboard/bso',

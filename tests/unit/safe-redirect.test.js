@@ -104,23 +104,9 @@ describe('REGRESSION: the previously-unvalidated returnTo sink (buyer-dashboard/
   // without that showing up as a behavioural test failure anywhere
   // else (there's no component-test harness in this codebase to
   // exercise router.replace() calls directly).
-  it('signup/page.js never uses the raw returnTo param directly — it always goes through getSafeReturnTo first', async () => {
+  it('both pages were retired with buyer accounts (/signup now redirects to /join), so neither sink exists any more', async () => {
     const fs = await import('node:fs');
-    const source = fs.readFileSync(new URL('../../src/app/signup/page.js', import.meta.url), 'utf-8');
-    expect(source).toContain("import { getSafeReturnTo } from '../utils/safeRedirect'");
-    expect(source).not.toMatch(/const returnTo = searchParams\.get\('returnTo'\) \|\| ''/);
-    expect(source).toMatch(/getSafeReturnTo\(searchParams\.get\('returnTo'\)\)/);
-  });
-
-  it('buyer-dashboard/welcome/page.js (the actual router.replace() sink) never uses the raw returnTo param directly either', async () => {
-    const fs = await import('node:fs');
-    const source = fs.readFileSync(new URL('../../src/app/buyer-dashboard/welcome/page.js', import.meta.url), 'utf-8');
-    expect(source).toContain("import { getSafeReturnTo } from '../../utils/safeRedirect'");
-    expect(source).not.toMatch(/const returnTo = searchParams\.get\('returnTo'\) \|\| ''/);
-    expect(source).toMatch(/getSafeReturnTo\(searchParams\.get\('returnTo'\)\)/);
-    // Still reachable via router.replace(returnTo || '/buyer-dashboard')
-    // at two call sites — both now safe because `returnTo` itself can
-    // only ever be a validated value or empty string by this point.
-    expect(source.match(/router\.replace\(returnTo \|\| '\/buyer-dashboard'\)/g)?.length).toBe(2);
+    expect(fs.existsSync(new URL('../../src/app/signup/page.js', import.meta.url))).toBe(false);
+    expect(fs.existsSync(new URL('../../src/app/buyer-dashboard/welcome/page.js', import.meta.url))).toBe(false);
   });
 });

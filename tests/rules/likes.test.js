@@ -12,17 +12,24 @@ beforeEach(async () => { await cleanup(); });
 
 describe('likes collection', () => {
   // --- read ---
-  it('allows unauthenticated read', async () => {
+  // A like names a campaign: only its owner reads it (no listing of liked campaign ids).
+  it('denies unauthenticated read', async () => {
     const ownerDb = getAuthedDb('user1');
     await setDoc(doc(ownerDb, 'likes', 'user1_prop1'), { userId: 'user1', propertyId: 'prop1' });
     const db = getUnauthDb();
-    await assertSucceeds(getDoc(doc(db, 'likes', 'user1_prop1')));
+    await assertFails(getDoc(doc(db, 'likes', 'user1_prop1')));
   });
 
-  it('allows authenticated read', async () => {
+  it("denies reading someone else's like", async () => {
     const ownerDb = getAuthedDb('user1');
     await setDoc(doc(ownerDb, 'likes', 'user1_prop1'), { userId: 'user1', propertyId: 'prop1' });
     const db = getAuthedDb('user2');
+    await assertFails(getDoc(doc(db, 'likes', 'user1_prop1')));
+  });
+
+  it('allows reading your own like', async () => {
+    const db = getAuthedDb('user1');
+    await setDoc(doc(db, 'likes', 'user1_prop1'), { userId: 'user1', propertyId: 'prop1' });
     await assertSucceeds(getDoc(doc(db, 'likes', 'user1_prop1')));
   });
 

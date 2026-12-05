@@ -157,31 +157,38 @@ export default function EditPropertyPage() {
       setPageLoading(true);
       // The server's role check for a campaign the user manages but doesn't own. For users the app already knows manage
       // campaigns (office admin, or a BSO on this device), it starts alongside the property read instead of after it.
+      // The server decides whether this user may manage the campaign (managing BSO / office admin / team manager) and, if
+      // so, returns the form's fields: the property document is readable only by its owner (firestore.rules).
       const checkRole = async () => {
         try {
           const res = await authFetch(`/api/properties/${propertyId}/managed`);
-          if (res.ok) { const r = await res.json(); return r.canEdit ? r.role || null : null; }
+          if (res.ok) { const r = await res.json(); return r.canEdit && r.role ? { role: r.role, property: r.property || null } : null; }
         } catch { /* not allowed */ }
         return null;
       };
       const likelyManager = userData?.isOfficeAdmin === true || ['bso', 'team'].includes(readDashboardRoleHint(user.uid));
       const earlyRole = likelyManager ? checkRole() : null;
       try {
-        const snap = await getDoc(doc(db, 'properties', propertyId));
-        if (!snap.exists()) {
-          router.push('/dashboard');
-          return;
+        // The owner (and a superAdmin) reads the document directly; anyone else is refused by the rules, exactly like a
+        // campaign that does not exist, and falls through to the server check below.
+        let p = null;
+        try {
+          const snap = await getDoc(doc(db, 'properties', propertyId));
+          p = snap.exists() ? snap.data() : null;
+        } catch (err) {
+          if (err?.code !== 'permission-denied') throw err;
         }
-        const p = snap.data();
 
         // Verify ownership, or that the server lets this user manage the campaign (managing BSO / office admin).
-        if (p.userId !== user.uid) {
-          const role = await (earlyRole || checkRole());
-          if (role !== 'bso' && role !== 'officeAdmin' && role !== 'teamManager') {
+        if (!p || p.userId !== user.uid) {
+          const managed = await (earlyRole || checkRole());
+          const role = managed?.role;
+          if ((role !== 'bso' && role !== 'officeAdmin' && role !== 'teamManager') || !managed.property) {
             router.push('/dashboard');
             return;
           }
           setManageRole(role);
+          p = managed.property;
         }
 
         setFormattedAddress(p.formattedAddress || '');

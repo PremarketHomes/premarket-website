@@ -423,12 +423,30 @@ async function loadCampaignFor(db, { actorUid, propertyId, allow }) {
   return { ref, property, owner, role };
 }
 
-/** The caller's authority over one campaign (the edit page uses it to decide owner vs manager mode). */
+// What the edit form loads for a campaign it may edit. The property document is readable only by its owner (and
+// superAdmins) under firestore.rules, so a managing BSO / office admin / team manager gets the form's fields from here.
+// Allowlist: never the vendor's contact details (managers never edit them) or billing / internal fields.
+const EDIT_FORM_FIELDS = [
+  'userId', 'agentId', 'title', 'description', 'propertyType', 'listingStatus', 'price', 'bedrooms', 'bathrooms', 'carSpaces',
+  'squareFootage', 'features', 'imageUrls', 'heroFocalPoint', 'videoUrl', 'showSuburbOnly', 'isEager',
+  'formattedAddress', 'address', 'unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode',
+  'googlePlaceId', 'addressSource', 'locationSource',
+];
+export function editFormView(property = {}) {
+  const out = {};
+  for (const f of EDIT_FORM_FIELDS) if (property[f] !== undefined) out[f] = property[f];
+  const loc = property.location;
+  if (loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') out.location = { latitude: loc.latitude, longitude: loc.longitude };
+  if (typeof property.aiVideo?.url === 'string') out.aiVideo = { url: property.aiVideo.url };
+  return out;
+}
+
+/** The caller's authority over one campaign (the edit page uses it to decide owner vs manager mode, and to load the form). */
 export async function getCampaignRole(db, { actorUid, propertyId }) {
   const { role, property } = await loadCampaignFor(db, { actorUid, propertyId });
   let canEdit = true;
   try { assertMayEdit(role, property); } catch { canEdit = false; }
-  return { propertyId, role, managedByUid: property.managedByUid || null, canEdit };
+  return { propertyId, role, managedByUid: property.managedByUid || null, canEdit, ...(canEdit ? { property: editFormView(property) } : {}) };
 }
 
 /**

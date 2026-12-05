@@ -1,17 +1,18 @@
 import { describe, it, beforeAll, afterAll, beforeEach } from 'vitest';
+import { query, where } from 'firebase/firestore';
 import {
   getTestEnv, getAuthedDb, getUnauthDb, getSuperAdminDb, seedDoc,
   cleanup, teardown,
   assertSucceeds, assertFails,
-  doc, getDoc, setDoc, updateDoc, deleteDoc,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs,
 } from './helpers.js';
 
 beforeAll(async () => { await getTestEnv(); });
 afterAll(async () => { await teardown(); });
 beforeEach(async () => { await cleanup(); });
 
-// propertyEngagement: any authenticated user, no ownership check at
-// all. notifications looks similar at a glance but is NOT actually
+// propertyEngagement: any authenticated user creates/updates; reads are
+// own records only. notifications looks similar at a glance but is NOT actually
 // the same pattern — its read/update both require a userId match (or
 // superAdmin for read) — grouping it in here against a payload with
 // no userId field always failed the moment this suite could actually
@@ -21,11 +22,29 @@ beforeEach(async () => { await cleanup(); });
 describe.each([
   { name: 'propertyEngagement', col: 'propertyEngagement' },
 ])('$name (auth read/create/update, no delete)', ({ col }) => {
-  // --- read ---
-  it('allows authenticated read', async () => {
+  // --- read: own records only (each names a campaign and a buyer's account) ---
+  it('allows reading your own record', async () => {
+    const db = getAuthedDb('user1');
+    await setDoc(doc(db, col, 'doc1'), { userId: 'user1', propertyId: 'prop1' });
+    await assertSucceeds(getDoc(doc(db, col, 'doc1')));
+  });
+
+  it("denies reading another account's record", async () => {
+    await setDoc(doc(getAuthedDb('user1'), col, 'doc1'), { userId: 'user1', propertyId: 'prop1' });
+    await assertFails(getDoc(doc(getAuthedDb('user2'), col, 'doc1')));
+  });
+
+  it('denies reading a record with no owner', async () => {
     const db = getAuthedDb('user1');
     await setDoc(doc(db, col, 'doc1'), { data: 'test' });
-    await assertSucceeds(getDoc(doc(db, col, 'doc1')));
+    await assertFails(getDoc(doc(db, col, 'doc1')));
+  });
+
+  it('denies listing every record (would enumerate campaign ids and buyers)', async () => {
+    const db = getAuthedDb('user1');
+    await setDoc(doc(db, col, 'doc1'), { userId: 'user1', propertyId: 'prop1' });
+    await assertFails(getDocs(collection(db, col)));
+    await assertSucceeds(getDocs(query(collection(db, col), where('userId', '==', 'user1'))));
   });
 
   it('denies unauthenticated read', async () => {

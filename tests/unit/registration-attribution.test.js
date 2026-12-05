@@ -145,7 +145,11 @@ vi.mock('framer-motion', () => {
 describe('registration form: when is the signed-in account linked?', () => {
   beforeEach(() => {
     writes.add.length = 0; writes.update.length = 0;
-    global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ offerId: null, offerAmount: null, count: 0, sent: true }) }));
+    // The page loads the campaign's public view from /api/public/campaign (never the database directly).
+    const campaign = { id: 'prop1', userId: 'agent1', price: '1000000', formattedAddress: '1 Greenwich Ave', visibility: true };
+    global.fetch = vi.fn(async (url) => (String(url).startsWith('/api/public/campaign')
+      ? { ok: true, status: 200, json: async () => ({ property: campaign }) }
+      : { ok: true, status: 200, json: async () => ({ offerId: null, offerAmount: null, count: 0, sent: true }) }));
     Object.defineProperty(window, 'location', { configurable: true, value: { pathname: '/find-property', search: '?propertyId=prop1', href: 'http://localhost/find-property?propertyId=prop1' } });
     Element.prototype.scrollIntoView = vi.fn();
     window.scrollTo = vi.fn();

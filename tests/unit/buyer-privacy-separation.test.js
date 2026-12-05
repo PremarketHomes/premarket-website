@@ -157,11 +157,8 @@ describe('3. no writer ever puts a buyer next to a price', () => {
     expect(kiosk).not.toMatch(/opinion\?\.id \|\| generateOfferId|amount: opinion\?\.amount/);
   });
 
-  it('TV display: qualification answers and the new account go on a separate registration, never onto the opinion', () => {
-    const tv = code('src/app/tv/[id]/page.js');
-    expect(tv).not.toMatch(/updateDoc\(/);
-    expect(tv).toContain('registrationRecord({');
-    expect(tv).toMatch(/buyer: \{ name: `\$\{firstName\.trim\(\)\} \$\{lastName\.trim\(\)\}`, email, userId \}/);
+  it('the public TV display (the other client writer) was retired with buyer browsing', () => {
+    expect(fs.existsSync('src/app/tv')).toBe(false);
   });
 
   it('database rules: every client write must keep an opinion and a buyer apart; agents cannot read raw records', () => {

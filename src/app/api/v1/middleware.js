@@ -3,11 +3,13 @@ import { adminDb } from '../../firebase/adminApp';
 
 /**
  * Validates either:
- *  - an API key from the x-api-key header (external integrations), or
- *  - a Firebase ID token from the Authorization: Bearer <token> header (signed-in users).
+ *  - an API key from the x-api-key header (external integrations: an account a superAdmin approved), or
+ *  - a Firebase ID token from the Authorization: Bearer <token> header, for a SUPERADMIN only (the admin Playground and
+ *    PHI verification tabs).
  *
- * External API-key callers are unchanged. Signed-in users unlock the same
- * v1 endpoints without us having to create proxy routes.
+ * External API-key callers are unchanged. The v1 endpoints return per-campaign data (addresses, prices, opinion
+ * statistics) for every campaign, private ones included, so an ordinary signed-in account (anyone can create one) must
+ * never unlock them: a bearer token from anyone but a superAdmin is refused.
  *
  * Returns { valid: true, user, authType } on success.
  * authType is 'apiKey' or 'bearer'. user.id is the firestore uid.
@@ -50,6 +52,9 @@ export async function validateApiKey(request) {
       // Load the user doc (some v1 handlers read from user.id/user.apiAccess).
       const userDoc = await adminDb.collection('users').doc(decoded.uid).get();
       const userData = userDoc.exists ? userDoc.data() : {};
+      if (userData.superAdmin !== true) {
+        return { valid: false, error: 'This endpoint needs an approved API key' };
+      }
       return {
         valid: true,
         authType: 'bearer',

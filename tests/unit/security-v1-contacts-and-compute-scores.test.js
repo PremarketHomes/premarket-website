@@ -85,7 +85,8 @@ describe('SECURITY — GET /api/v1/contacts', () => {
 
     const { GET } = await import('../../src/app/api/v1/contacts/route.js');
     const res = await GET(makeGetRequest('http://localhost/api/v1/contacts', { authorization: 'Bearer t' }));
-    expect(res.status).toBe(403);
+    // refused at authentication now: a bearer token unlocks /api/v1 for a superAdmin only
+    expect(res.status).toBe(401);
   });
 
   it('an ordinary signed-in agent with NO approved API access is rejected outright, even with just a bearer token (the exact gap that was fixed)', async () => {
@@ -94,7 +95,7 @@ describe('SECURITY — GET /api/v1/contacts', () => {
 
     const { GET } = await import('../../src/app/api/v1/contacts/route.js');
     const res = await GET(makeGetRequest('http://localhost/api/v1/contacts', { authorization: 'Bearer t' }));
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   it('an approved agent (valid x-api-key) only ever sees contacts linked to THEIR OWN account, never unrelated agents\' contacts', async () => {

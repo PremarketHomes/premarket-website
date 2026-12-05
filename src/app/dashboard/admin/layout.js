@@ -3,7 +3,7 @@
 import { Suspense, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
-import { isBuyerOnly } from '../../utils/roles';
+import { isBuyerOnly, BUYER_HOME } from '../../utils/roles';
 import { ToastProvider } from './components/ToastProvider';
 import { AdminSidebar, MobileTopBarSpacer } from './components/AdminSidebar';
 import { loginUrlForCurrentPage } from '../../utils/loginRedirect';
@@ -18,7 +18,7 @@ function AdminShell({ children }) {
       return;
     }
     if (!loading && userData && isBuyerOnly(userData)) {
-      router.push('/buyer-dashboard');
+      router.push(BUYER_HOME);
       return;
     }
     if (!loading && userData && userData.superAdmin !== true) {

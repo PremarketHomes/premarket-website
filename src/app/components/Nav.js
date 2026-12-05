@@ -367,7 +367,7 @@ export default function Nav({ isHomepage = false }) {
                     Log In
                   </Link>
                   <Link
-                    href="/signup"
+                    href="/join"
                     className="px-5 py-2.5 bg-[#e48900] hover:bg-[#c64500] text-white font-semibold text-sm rounded-full transition-colors duration-200"
                   >
                     Create account
@@ -554,7 +554,7 @@ export default function Nav({ isHomepage = false }) {
                       Log In
                     </Link>
                     <Link
-                      href="/signup"
+                      href="/join"
                       onClick={() => setMobileMenuOpen(false)}
                       className="block mx-4 mt-4 px-4 py-3 bg-[#e48900] hover:bg-[#c64500] text-white font-semibold text-center rounded-full transition-colors"
                     >

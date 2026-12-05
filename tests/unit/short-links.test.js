@@ -18,7 +18,13 @@ const snap = (p) => {
 };
 const ref = (col, id) => ({
   col, id, path: `${col}/${id}`,
-  get: async () => { if (failReads) throw new Error('firestore down'); return snap(`${col}/${id}`); },
+  get: async () => {
+    if (failReads) throw new Error('firestore down');
+    const data = store.get(`${col}/${id}`);
+    // a single transient failure (the next read of the same document succeeds)
+    if (data?.hiccupOnce) { const { hiccupOnce: _h, ...rest } = data; store.set(`${col}/${id}`, rest); throw new Error('momentary hiccup'); }
+    return snap(`${col}/${id}`);
+  },
   set: async (data) => { writes.push({ op: 'set', path: `${col}/${id}` }); store.set(`${col}/${id}`, { ...data }); },
   update: async (data) => { writes.push({ op: 'update', path: `${col}/${id}` }); store.set(`${col}/${id}`, { ...(store.get(`${col}/${id}`) || {}), ...data }); },
 });
@@ -261,19 +267,11 @@ describe('links in emails', () => {
 });
 
 describe('the buyer page at /prop{number} (and legacy /p/{code}): rendered directly, no redirect', () => {
-  const restFetch = vi.fn(async (url) => {
-    const id = decodeURIComponent(String(url).split('/properties/')[1].split('?')[0]);
-    const data = store.get(`properties/${id}`);
-    if (!data || data.restDown) return { ok: false, json: async () => ({}) };
-    return {
-      ok: true,
-      json: async () => ({ fields: {
-        title: { stringValue: `Home ${id.slice(0, 4)}` }, address: { stringValue: data.address || '' },
-        visibility: { booleanValue: data.visibility === true }, archived: { booleanValue: data.archived === true },
-      } }),
-    };
+  // The page reads the campaign's buyer-facing view with the Admin SDK (services/publicCampaign.js), never the public
+  // REST API (the property document is not publicly readable).
+  beforeEach(() => {
+    for (const id of [P1, P2, P3]) store.set(`properties/${id}`, { ...store.get(`properties/${id}`), title: `Home ${id.slice(0, 4)}` });
   });
-  beforeEach(() => { vi.stubGlobal('fetch', restFetch); restFetch.mockClear(); });
   const mod = () => import('../../src/app/p/[code]/page');
   // The rewrite hands the page the whole segment ("prop4827319056"); a legacy link hands it the code.
   const page = async (code) => (await mod()).default({ params: Promise.resolve({ code }) });
@@ -334,10 +332,24 @@ describe('the buyer page at /prop{number} (and legacy /p/{code}): rendered direc
 
   it('a momentary hiccup in the public read never turns a live campaign into "not found"', async () => {
     const number = await numberFor(P3);
-    store.set(`properties/${P3}`, { ...store.get(`properties/${P3}`), restDown: true });
+    store.set(`properties/${P3}`, { ...store.get(`properties/${P3}`), hiccupOnce: true });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const props = clientProps(await page(`prop${number}`));
     expect(props.propertyId).toBe(P3);
     expect(props.initialProperty).toBeNull(); // the page loads it itself, as the full link does
+    err.mockRestore();
+  });
+
+  it('the page source never carries vendor contact details, internal ids or a suburb-only street address', async () => {
+    store.set(`properties/${P1}`, {
+      ...store.get(`properties/${P1}`), showSuburbOnly: true, formattedAddress: '1 Test St, Testville QLD 4000', address: 'Testville QLD',
+      clientName: 'Vendor Placeholder', clientEmail: 'vendor@example.invalid', clientPhone: '0400000000', managedByUid: 'bso1',
+      location: { latitude: -27.1, longitude: 153.1 },
+    });
+    const props = clientProps(await page(`prop${await numberFor(P1)}`));
+    const html = JSON.stringify(props.initialProperty);
+    for (const s of ['vendor@example.invalid', '0400000000', 'Vendor Placeholder', 'bso1', '1 Test St', '-27.1']) expect(html).not.toContain(s);
+    expect(props.initialProperty.address).toBe('Testville QLD');
   });
 
   it('a malformed link never touches the database', async () => {

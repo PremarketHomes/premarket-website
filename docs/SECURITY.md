@@ -63,11 +63,16 @@ final response = await AuthHttp.post(
 
 ## Firestore Rules Philosophy
 
-- **Public read**: `users`, `properties`, `offers`, `likes`, `settings`, `campaigns`, `displays`
-- **Owner-only**: `agents`, `draftProperties`, `image_edits`, `notifications`, `stripeTransactions`, `inAppPurchases`
-- **Authenticated**: `propertyEngagement`, `priceOpinions`, `propertyStats`, `xpNotifications`
-- **Server-only**: `marketScores`, `marketTrends`, `propertyScores`, `invoiceRuns`, `contacts`, `integrationCredentials`, etc.
-- **SuperAdmin**: `contacts`, `displays` (write)
+(firestore.rules is the source of truth; this is the summary.)
+
+- **Public read**: `settings` (except the server-only docs), `campaigns`
+- **Public get, restricted list**: `agents` (list: own), `agencyBrands`, `offices` (list: superAdmin)
+- **Owner or superAdmin only**: `users`, `properties` (campaigns are NOT public: buyers get one campaign's allowlisted view
+  through its link, server-side, `services/publicCampaign.js`), `offers` (own registrations), `likes`, `propertyEngagement`
+  (read), `draftProperties`, `image_edits`, `notifications`, `stripeTransactions`, `inAppPurchases`
+- **Authenticated**: `priceOpinions`, `propertyStats`, `xpNotifications`
+- **Server-only**: `marketScores`, `marketTrends`, `propertyScores`, `invoiceRuns`, `integrationCredentials`, etc.
+- **SuperAdmin**: `contacts` (read), `displays`
 
 ## Third-Party Integration Credentials (Rex, Agentbox)
 

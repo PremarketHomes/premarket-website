@@ -59,6 +59,8 @@ let buyerProfiles = {};
 const serverReport = (extra = { access: 'owner', readOnly: false }) => async (url) => {
   if (!String(url).endsWith('/report')) return { ok: true, status: 200, json: async () => ({}) };
   await dataGate;
+  // like the real route: a campaign that does not exist is a 404 (the page no longer reads the document itself)
+  if (!propertyDoc) return { ok: false, status: 404, json: async () => ({ error: 'Property not found' }) };
   return { ok: true, status: 200, json: async () => ({ ...extra, property: propertyDoc, likes: ownLikes, ...separateOpinions(ownOffers, { buyers: buyerProfiles }) }) };
 };
 
@@ -224,6 +226,8 @@ describe('emailed registration link: signed in as the WRONG account', () => {
 
   it('property not found shows a clear message', async () => {
     propertyDoc = null;
+    // the report route answers 404 for a campaign that does not exist, before any access check
+    authFetch.mockImplementation(async () => ({ ok: false, status: 404, json: async () => ({ error: 'Property not found' }) }));
     await mount();
     expect(await screen.findByText(/couldn.t find that property/i)).toBeTruthy();
   });

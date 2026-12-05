@@ -52,11 +52,10 @@ describe('every property list uses it; editing and full-screen views keep origin
       'src/app/dashboard/office/team/page.js': '<PropertyThumb src={p.thumbnail} width={80} height={64}',
       'src/app/dashboard/leadership/LeadershipHubView.js': '<PropertyThumb src={p.thumbnail} fill',
       'src/app/dashboard/leadership/AgentProfileView.js': '<PropertyThumb src={p.thumbnail} width={40} height={40}',
-      'src/app/listings/page.js': 'sizes="(min-width: 1024px) 480px, (min-width: 640px) 50vw, 100vw"',
       'src/app/components/PublicHomepage.js': 'sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw"',
     };
     for (const [p, s] of Object.entries(uses)) expect(read(p), p).toContain(s);
-    for (const p of ['src/app/dashboard/page.js', 'src/app/listings/page.js', 'src/app/components/PublicHomepage.js']) {
+    for (const p of ['src/app/dashboard/page.js', 'src/app/components/PublicHomepage.js']) {
       const s = read(p); const shimmer = s.slice(s.indexOf('function ShimmerImage'), s.indexOf('function ShimmerImage') + 700);
       expect(shimmer, p).toContain('<PropertyThumb');
     }
@@ -69,8 +68,8 @@ describe('every property list uses it; editing and full-screen views keep origin
 });
 
 describe('listing cards: agent photo and agency logo are resized too', () => {
-  it('public /listings and homepage grids', () => {
-    for (const p of ['src/app/listings/page.js', 'src/app/components/PublicHomepage.js']) {
+  it('homepage grid (the public /listings directory was retired)', () => {
+    for (const p of ['src/app/components/PublicHomepage.js']) {
       const s = read(p);
       expect(s, p).toMatch(/<PropertyThumb\s+src=\{displayAvatar\}[\s\S]{0,120}width=\{36\}/);
       expect(s, p).toMatch(/<PropertyThumb\s+src=\{accountAgent\.logoUrl\}[\s\S]{0,300}onError=\{\(e\) => \{ e\.currentTarget\.style\.display = 'none'; \}\}/);

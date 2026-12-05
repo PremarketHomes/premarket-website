@@ -19,7 +19,6 @@ import {
 } from '../../../utils/registrationHighlight';
 import {
   doc,
-  getDoc,
   updateDoc,
   deleteDoc,
   serverTimestamp,
@@ -816,12 +815,8 @@ export default function PropertyReportPage() {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const propertySnap = await getDoc(doc(db, 'properties', propertyId));
-        if (!propertySnap.exists()) {
-          setAccessError('notfound');
-          return;
-        }
-
+        // No direct read of the property document first: only its owner and superAdmins may read it (firestore.rules);
+        // the report below answers 404 for a campaign that does not exist.
         // Every viewer, the listing agent included, reads the report through the server: it checks access
         // (propertyAccessService) and separates buyer identity from price opinions (opinionPrivacy.js), so this page
         // never receives a buyer's details together with their price. Registration identity (typed details first,

@@ -1,7 +1,6 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import LikeButton from '../LikeButton';
 import PriceOpinionSlider from '../PriceOpinionSlider';
 
 /**
@@ -30,7 +29,6 @@ import PriceOpinionSlider from '../PriceOpinionSlider';
  * appears once there's a real value to show, immediately below it.
  */
 export default function PriceOpinionCard({
-  propertyId,
   priceOpinion,
   minPrice,
   maxPrice,
@@ -48,12 +46,6 @@ export default function PriceOpinionCard({
 }) {
   return (
     <div className="relative bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center">
-      {propertyId && (
-        <div className="absolute top-5 right-5 sm:top-6 sm:right-6">
-          <LikeButton propertyId={propertyId} size="sm" />
-        </div>
-      )}
-
       <h2
         className="text-slate-900 text-xl sm:text-2xl font-semibold px-8"
         style={{ fontFamily: 'var(--font-playfair, serif)' }}

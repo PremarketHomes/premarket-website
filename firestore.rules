@@ -68,11 +68,16 @@ service cloud.firestore {
       // tv/[id]/page.js) — officeId/accountStatus/etc. are only ever
       // written by the Admin SDK (which bypasses these rules entirely),
       // via /api/offices and /api/branding/confirm.
+      // `apiAccess` too: /api/v1 accepts an x-api-key whose account has
+      // apiAccess.status == 'approved', which only a superAdmin may grant
+      // (/api/admin/api-access). Any account can be created with the public
+      // web key, so a self-written apiAccess would open /api/v1.
       allow create: if isUser(userId)
         && !request.resource.data.keys().hasAny([
              'superAdmin', 'agencyBrandId', 'brandColors',
              'officeId', 'isOfficeAdmin', 'accountStatus',
-             'invitedAt', 'activatedAt', 'invitedBy', 'teamId'
+             'invitedAt', 'activatedAt', 'invitedBy', 'teamId',
+             'apiAccess'
            ]);
       // Allowlist, not a denylist: only fields an agent/buyer's own
       // dashboard or settings page actually writes to their own account
@@ -125,7 +130,16 @@ service cloud.firestore {
 
     // ═══════════════════════════════════════════════════════════
     // PROPERTIES
-    // Public read: anyone can browse listings.
+    // Read: the listing agent (owner, userId match) or a superAdmin only.
+    //   NOT public: the document holds the vendor's contact details, the
+    //   street address of "suburb only" campaigns and internal account ids,
+    //   and public reads let anyone list every campaign, private ones
+    //   included. Buyers get the allowlisted view of ONE campaign through
+    //   its link (server-side: services/publicCampaign.js, used by the
+    //   campaign page and /api/public/campaign). Office admins, BSOs and
+    //   team managers work through the server, which checks their role.
+    //   A list query must be constrained to the caller's own campaigns
+    //   (where userId == uid) unless the caller is a superAdmin.
     // Write: authenticated owner only (userId field must match).
     // ═══════════════════════════════════════════════════════════
     // Listings that were deleted while buyer offers still referenced them
@@ -146,7 +160,8 @@ service cloud.firestore {
     }
 
     match /properties/{propertyId} {
-      allow read: if true;
+      allow read: if isAuth()
+        && (resource.data.userId == request.auth.uid || isSuperAdmin());
 
       allow create: if isAuth()
         && request.resource.data.userId == request.auth.uid
@@ -307,12 +322,15 @@ service cloud.firestore {
 
     // ═══════════════════════════════════════════════════════════
     // LIKES
-    // Public read: like counts shown on property pages.
+    // Read: own likes only (a like names the campaign, so public reads would
+    //   let anyone list liked campaign ids, private ones included). Agents see
+    //   like counts in their report, through the server.
     // Create/delete: authenticated, own likes only.
     // Flutter doc ID pattern: {userId}_{propertyId}
     // ═══════════════════════════════════════════════════════════
     match /likes/{likeId} {
-      allow read: if true;
+      allow read: if isAuth()
+        && resource.data.userId == request.auth.uid;
 
       allow create: if isAuth()
         && request.resource.data.userId == request.auth.uid
@@ -347,8 +365,10 @@ service cloud.firestore {
 
     // ═══════════════════════════════════════════════════════════
     // AGENTS (Sub-profiles / team members)
-    // Public read: property pages + listings display assigned
-    //   agent name/avatar.
+    // Public get (one document by id): the campaign page displays the
+    //   assigned agent's name/avatar. List: only the owning account's own
+    //   sub-profiles (where userId == uid) or a superAdmin, so the roster
+    //   (which agent works for which account) cannot be enumerated.
     //
     // SECURITY: same exposure as `users` above, and worse here — this
     // collection's `update` rule has no field allowlist at all, so the
@@ -364,7 +384,8 @@ service cloud.firestore {
     // Write: own agents only (userId match).
     // ═══════════════════════════════════════════════════════════
     match /agents/{agentId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if (isAuth() && resource.data.userId == request.auth.uid) || isSuperAdmin();
 
       allow create: if isAuth()
         && request.resource.data.userId == request.auth.uid;
@@ -430,11 +451,12 @@ service cloud.firestore {
 
     // ═══════════════════════════════════════════════════════════
     // DISPLAYS (TV / retail screens)
-    // Public read: TV display pages load config by ID.
-    // Write: superAdmin only.
+    // Read/write: superAdmin only (admin Displays tab). The public /tv pages
+    //   were retired with buyer browsing (they listed campaigns straight
+    //   from `properties`); a display names agent account ids.
     // ═══════════════════════════════════════════════════════════
     match /displays/{displayId} {
-      allow read: if true;
+      allow read: if isSuperAdmin();
       allow create, update, delete: if isSuperAdmin();
     }
 
@@ -450,16 +472,20 @@ service cloud.firestore {
 
     // ═══════════════════════════════════════════════════════════
     // AGENCY BRANDS
-    // Public read: the public property page reads an agent's linked
+    // Public get: the public property page reads an agent's linked
     //   brand (logo + colours) without requiring the buyer to be logged
-    //   in — same reasoning as public reads on `users`/`properties`.
+    //   in.
     // Write: server-managed only (see /api/branding/confirm). Contains
     //   no secrets — logo URL and colour hex values only. Third-party
     //   integration credentials live separately in
     //   `integrationCredentials` and must never be merged into this.
     // ═══════════════════════════════════════════════════════════
+    // Get (one brand by id) stays public for the campaign page; listing
+    // every brand (which names the account that created it) is superAdmin
+    // only.
     match /agencyBrands/{brandId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isSuperAdmin();
       allow write: if false;
     }
 
@@ -481,8 +507,11 @@ service cloud.firestore {
     //   agent administers a given office.
     // Write: server-managed only (see /api/offices, Admin SDK).
     // ═══════════════════════════════════════════════════════════
+    // Get (one office by id) stays public for the campaign page's branding;
+    // listing every office is superAdmin only.
     match /offices/{officeId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isSuperAdmin();
       allow write: if false;
     }
 
@@ -636,11 +665,15 @@ service cloud.firestore {
 
     // ═══════════════════════════════════════════════════════════
     // PROPERTY ENGAGEMENT (Flutter tracking)
-    // Read/create/update: authenticated users.
+    // Read: own records only. Each record names a campaign and a buyer's
+    //   account, and any account can be created with the public web key, so
+    //   reading every record would list private campaign ids and buyers.
+    // Create/update: authenticated users.
     // Web engagement goes through API route (server-side).
     // ═══════════════════════════════════════════════════════════
     match /propertyEngagement/{engagementId} {
-      allow read: if isAuth();
+      allow read: if isAuth()
+        && resource.data.userId == request.auth.uid;
       allow create: if isAuth();
       allow update: if isAuth();
       allow delete: if false;

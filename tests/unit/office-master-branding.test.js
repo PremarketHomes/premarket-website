@@ -33,10 +33,8 @@ describe('applyOfficeBrand — office brand is authoritative for linked agents',
 });
 
 describe('surfaces apply the office brand / hide billing prompts for office agents (source guards)', () => {
-  it('public property page, listings and TV all resolve agents through the office brand', () => {
+  it('the public property page resolves agents through the office brand (listings and TV were retired)', () => {
     expect(read('src/app/components/PropertyPageClient.js')).toContain('applyOfficeBrand(data, resolvedBrand)');
-    expect(read('src/app/listings/page.js')).toContain('withOfficeBrand(');
-    expect(read('src/app/tv/[id]/page.js')).toContain('withOfficeBrand(');
   });
 
   it('Settings shows the inherited office brand read-only and never writes personal logo/company for office agents', () => {
@@ -75,7 +73,7 @@ describe('remaining branding surfaces + broken-logo fallback (source guards)', (
     const header = read('src/app/components/property-page/PropertyHeader.js');
     expect(header).toContain('agencyLogoUrl && !logoFailed');
     expect(header).toContain('onError={() => setLogoFailed(true)}');
-    for (const f of ['src/app/components/property-page/AgentSignOff.js', 'src/app/listings/page.js', 'src/app/components/PublicHomepage.js', 'src/app/tv/[id]/page.js']) {
+    for (const f of ['src/app/components/property-page/AgentSignOff.js', 'src/app/components/PublicHomepage.js']) {
       expect(read(f)).toContain("e.currentTarget.style.display = 'none'");
     }
   });

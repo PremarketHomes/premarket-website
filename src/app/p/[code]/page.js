@@ -57,8 +57,9 @@ const campaignFor = cache(async (slug) => {
   const propertyId = await orNull(cachedPropertyId(number ? 'prop' : 'short', number || code));
   if (!propertyId) return null;
 
-  // The public, 60-second-cached read the full link uses; it also seeds the page. Only if it comes back empty is the
-  // campaign checked directly, so that a deleted campaign is "not found" but a momentary hiccup never is.
+  // The campaign's buyer-facing view (allowlisted, find-property/propertyPage.js), the same one the full link uses; it
+  // also seeds the page. Only if it comes back empty is the campaign checked directly, so that a deleted campaign is
+  // "not found" but a momentary hiccup never is.
   const property = await getProperty(propertyId);
   if (!property && !(await adminDb.collection('properties').doc(propertyId).get()).exists) return null;
 

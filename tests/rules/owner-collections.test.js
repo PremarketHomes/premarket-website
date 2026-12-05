@@ -1,9 +1,10 @@
 import { describe, it, beforeAll, afterAll, beforeEach } from 'vitest';
+import { query, where } from 'firebase/firestore';
 import {
-  getTestEnv, getAuthedDb, getUnauthDb,
+  getTestEnv, getAuthedDb, getUnauthDb, getSuperAdminDb,
   cleanup, teardown,
   assertSucceeds, assertFails,
-  doc, getDoc, setDoc, updateDoc, deleteDoc,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs,
 } from './helpers.js';
 
 beforeAll(async () => { await getTestEnv(); });
@@ -124,6 +125,20 @@ describe('agents (public read, owner-only write)', () => {
     await setDoc(doc(ownerDb, 'agents', 'doc1'), { userId: 'user1', data: 'test' });
     const db = getUnauthDb();
     await assertSucceeds(getDoc(doc(db, 'agents', 'doc1')));
+  });
+
+  // --- list: own sub-profiles only (the roster cannot be enumerated) ---
+  it("lists only the account's own sub-profiles, with a userId filter", async () => {
+    const ownerDb = getAuthedDb('user1');
+    await setDoc(doc(ownerDb, 'agents', 'doc1'), { userId: 'user1', data: 'test' });
+    await assertSucceeds(getDocs(query(collection(ownerDb, 'agents'), where('userId', '==', 'user1'))));
+    await assertFails(getDocs(collection(ownerDb, 'agents')));
+    await assertFails(getDocs(collection(getUnauthDb(), 'agents')));
+    await assertFails(getDocs(query(collection(getAuthedDb('user2'), 'agents'), where('userId', '==', 'user1'))));
+  });
+
+  it('a superAdmin lists every sub-profile', async () => {
+    await assertSucceeds(getDocs(collection(await getSuperAdminDb(), 'agents')));
   });
 
   // --- create: owner-only, same as draftProperties above ---
