@@ -486,7 +486,7 @@ describe('editing and photos through the server', () => {
     expect(prop('chantalOwn').formattedAddress).toBe(before);
     // a page opened before that change still sending a DIFFERENT address is refused, not silently dropped
     expect((await call(detailsRoute, 'hannah', { method: 'PUT', body: { property: input({ title: 'Stale tab' }) }, params: { id: 'chantalOwn' } })).status).toBe(409);
-    expect(readFileSync('src/app/dashboard/edit/[id]/page.js', 'utf8')).toContain('r.canEdit ? r.role || null : null');
+    expect(readFileSync('src/app/dashboard/edit/[id]/page.js', 'utf8')).toContain('r.canEdit && r.role ? { role: r.role, property: r.property || null } : null');
   });
   it('photos attach idempotently (a resumed upload never duplicates) and only https images are accepted', async () => {
     const ids = await portfolio();

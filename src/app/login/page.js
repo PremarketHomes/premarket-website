@@ -38,7 +38,6 @@ function LoginFormPlaceholder() {
       footer={(
         <>
           <p className="text-sm text-slate-500">Real estate agent? <Link href="/join" className={AUTH_LINK_CLASS}>Get started</Link></p>
-          <p className="text-xs text-slate-400">Buyer? <Link href="/signup" className={AUTH_LINK_CLASS}>Create a buyer account</Link></p>
         </>
       )}
     >
@@ -108,7 +107,7 @@ function LoginPageContent() {
     try {
       await signInWithEmailAndPassword(auth, email, password);
       // Don't push here — the useEffect above waits for userData
-      // and routes buyers to /buyer-dashboard, agents to /dashboard.
+      // and routes agents to /dashboard (legacy buyer-only accounts to the home page).
 
       // Finalizes activation for an office-invited agent's FIRST real
       // sign-in (see markOfficeAccountActivated) — a safe no-op for
@@ -201,12 +200,6 @@ function LoginPageContent() {
               Real estate agent?{' '}
               <Link href="/join" className={AUTH_LINK_CLASS}>
                 Get started
-              </Link>
-            </p>
-            <p className="text-xs text-slate-400">
-              Buyer?{' '}
-              <Link href="/signup" className={AUTH_LINK_CLASS}>
-                Create a buyer account
               </Link>
             </p>
           </>

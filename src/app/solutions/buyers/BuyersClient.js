@@ -29,7 +29,6 @@ export default function BuyersClient() {
           </>
         }
         subtitle="When an agent shares a property with you through Premarket, you can look around, share what you'd pay, and register interest — no account required."
-        primaryCta={{ href: '/signup', label: 'Create free account' }}
       />
 
       {/* What you can do */}
@@ -108,9 +107,9 @@ export default function BuyersClient() {
 
       <ClosingCTA
         title="Ready when your agent sends you something"
-        subtitle="Create a free account to keep track of what you're sent, or just open the link when it arrives — no account required for that."
-        primaryHref="/signup"
-        primaryLabel="Create free account"
+        subtitle="Just open the link when it arrives — no account required."
+        primaryHref="/premarket"
+        primaryLabel="How Premarket works"
         secondaryHref="/contact"
         secondaryLabel="Talk to us"
       />

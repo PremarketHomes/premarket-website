@@ -6,7 +6,6 @@ import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase/clientApp';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import AuthShell from '../components/public-site/AuthShell';
 import { authFetch } from '../utils/authFetch';
 import { useAuth } from '../context/AuthContext';
@@ -326,14 +325,6 @@ export default function AgentSignup() {
     <AuthShell
       title="Join Premarket"
       subtitle="100% free. Start winning more listings today."
-      footer={
-        <p className="text-sm text-slate-500">
-          Looking to buy a home?{' '}
-          <Link href="/signup" className={AUTH_LINK_CLASS}>
-            Create a buyer account &rarr;
-          </Link>
-        </p>
-      }
     >
       <div className="flex rounded-xl bg-slate-100 p-1 mb-6">
         <button

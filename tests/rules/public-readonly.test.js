@@ -3,7 +3,7 @@ import {
   getTestEnv, getAuthedDb, getUnauthDb, getSuperAdminDb, seedDoc,
   cleanup, teardown,
   assertSucceeds, assertFails,
-  doc, getDoc, setDoc, updateDoc, deleteDoc,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs,
 } from './helpers.js';
 
 beforeAll(async () => { await getTestEnv(); });
@@ -82,21 +82,45 @@ describe.each([
   });
 });
 
-// displays: public read, superAdmin write
-describe('displays (public read, superAdmin write)', () => {
+// agencyBrands and offices: one document by id stays public (the campaign page's branding); listing them is superAdmin
+// only (a brand names the account that created it).
+describe.each([
+  { col: 'agencyBrands' },
+  { col: 'offices' },
+])('$col (public get, superAdmin list)', ({ col }) => {
+  it('denies listing to signed-out visitors and ordinary accounts', async () => {
+    await seedDoc(`${col}/doc1`, { data: 'test' });
+    await assertFails(getDocs(collection(getUnauthDb(), col)));
+    await assertFails(getDocs(collection(getAuthedDb('user1'), col)));
+  });
+
+  it('allows a superAdmin to list', async () => {
+    await seedDoc(`${col}/doc1`, { data: 'test' });
+    await assertSucceeds(getDocs(collection(await getSuperAdminDb(), col)));
+  });
+});
+
+// displays: superAdmin read and write (the public /tv pages were retired; a display names agent account ids)
+describe('displays (superAdmin read and write)', () => {
   // --- read ---
-  it('allows unauthenticated read', async () => {
+  it('denies unauthenticated read', async () => {
     const adminDb = await getSuperAdminDb();
     await setDoc(doc(adminDb, 'displays', 'd1'), { name: 'Lobby TV' });
     const db = getUnauthDb();
-    await assertSucceeds(getDoc(doc(db, 'displays', 'd1')));
+    await assertFails(getDoc(doc(db, 'displays', 'd1')));
   });
 
-  it('allows authenticated read', async () => {
+  it('denies an ordinary signed-in read', async () => {
     const adminDb = await getSuperAdminDb();
     await setDoc(doc(adminDb, 'displays', 'd1'), { name: 'Lobby TV' });
     const db = getAuthedDb('user1');
-    await assertSucceeds(getDoc(doc(db, 'displays', 'd1')));
+    await assertFails(getDoc(doc(db, 'displays', 'd1')));
+  });
+
+  it('allows a superAdmin read', async () => {
+    const adminDb = await getSuperAdminDb();
+    await setDoc(doc(adminDb, 'displays', 'd1'), { name: 'Lobby TV' });
+    await assertSucceeds(getDoc(doc(adminDb, 'displays', 'd1')));
   });
 
   // --- create ---

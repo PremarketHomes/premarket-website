@@ -572,10 +572,8 @@ describe('integration guard rails', () => {
     }
     expect(page).toContain("searchParams.get('demo') === '1'");
   });
-  it('the TV display kiosk is untouched', () => {
-    const tv = fs.readFileSync('src/app/tv/[id]/page.js', 'utf-8');
-    expect(tv).not.toContain('OpenHomeKiosk');
-    expect(tv).toContain('PriceOpinionSlider');
+  it('the public TV display was retired with buyer browsing (the iPad kiosk is unaffected)', () => {
+    expect(fs.existsSync('src/app/tv')).toBe(false);
   });
   it('the kiosk persistence layer never writes a userId', () => {
     const src = fs.readFileSync('src/app/utils/kioskPersistence.js', 'utf-8');

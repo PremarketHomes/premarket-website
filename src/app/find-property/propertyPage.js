@@ -1,4 +1,6 @@
-import { parseFields } from '../utils/firestoreRest';
+import { cache } from 'react';
+import { adminDb } from '../firebase/adminApp';
+import { loadPublicCampaign } from '../api/services/publicCampaign';
 
 /**
  * Server-side data for a campaign's buyer page. Shared by all its addresses, which render exactly the same page:
@@ -7,38 +9,22 @@ import { parseFields } from '../utils/firestoreRest';
  *   /find-property?propertyId=...   the full link (unchanged, valid forever)
  */
 
-// Fetch the full property document server-side, via the same public,
-// API-key'd Firestore REST read this file already used for Open Graph
-// metadata — now reused for that AND to seed the client component's
-// initial render (see initialProperty below), instead of fetching the
-// whole document and then discarding everything except a handful of
-// metadata fields.
+// The campaign's BUYER-FACING view (services/publicCampaign.js allowlist), read with the Admin SDK. It seeds the page's
+// first render (initialProperty, which is serialised into the page source) and its link-preview metadata, so only the
+// allowlisted fields may ever be here: never the raw document (vendor contact details, internal ids, a suburb-only
+// campaign's street address). The property document is not publicly readable (firestore.rules).
 //
-// This removes the spinner a cold SMS/email click used to show while
-// the client refetched the exact same document from scratch — it does
-// not change what fetches the document that actually drives views,
-// sessions, or opinion-prefill: PropertyPageClient's own effect still
-// runs unconditionally right after mount, exactly as before.
-export async function getProperty(propertyId) {
+// One read per request (React cache), shared by generateMetadata and the page. PropertyPageClient still refreshes the
+// same view from /api/public/campaign right after mount, which drives the view count and the opinion restore as before.
+export const getProperty = cache(async (propertyId) => {
   if (!propertyId) return null;
-
   try {
-    const response = await fetch(
-      `https://firestore.googleapis.com/v1/projects/premarket-homes/databases/(default)/documents/properties/${propertyId}?key=AIzaSyDuUEafvE_UXtNEpU--AnkO6bh_8l5j0I8`,
-      { next: { revalidate: 60 } } // Cache for 60 seconds
-    );
-
-    if (!response.ok) return null;
-
-    const data = await response.json();
-    if (!data.fields) return null;
-
-    return { id: propertyId, ...parseFields(data.fields) };
+    return await loadPublicCampaign(adminDb, propertyId);
   } catch (error) {
     console.error('Error fetching property:', error);
     return null;
   }
-}
+});
 
 // A campaign search engines must not list: private (link only), archived or hidden. Its page still works for anyone
 // with the link, exactly as before; this only keeps it out of search results.

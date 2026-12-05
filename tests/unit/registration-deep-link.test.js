@@ -115,14 +115,14 @@ describe('useRequireAgent (guard used by every agent dashboard page)', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('a signed-in agent is left alone; a buyer-only account is still sent to the buyer dashboard', async () => {
+  it('a signed-in agent is left alone; a legacy buyer-only account is sent to the home page (buyer dashboard retired)', async () => {
     authState = { user: { uid: 'a' }, userData: { agent: true }, loading: false };
     render(React.createElement(Probe));
     expect(replace).not.toHaveBeenCalled();
     cleanup();
     authState = { user: { uid: 'b' }, userData: { isBuyer: true, roles: ['buyer'] }, loading: false };
     render(React.createElement(Probe));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/buyer-dashboard'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
   });
 
   it('a leadership-only account is sent to the Leadership Hub from any other dashboard page, but left alone inside it', async () => {

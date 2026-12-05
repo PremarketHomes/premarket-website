@@ -59,9 +59,9 @@ export default function AgentsPage() {
       // Remove agent doc
       await deleteDoc(doc(db, 'agents', agentId));
 
-      // Clear agentId on associated properties
+      // Clear agentId on associated properties (your own: the only campaigns you may read or change)
       const propsSnap = await getDocs(
-        query(collection(db, 'properties'), where('agentId', '==', agentId))
+        query(collection(db, 'properties'), where('userId', '==', user.uid), where('agentId', '==', agentId))
       );
       if (propsSnap.docs.length > 0) {
         const batch = writeBatch(db);

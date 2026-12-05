@@ -333,7 +333,7 @@ export function ClosingCTA({
   eyebrow = 'Ready when you are',
   title,
   subtitle,
-  primaryHref = '/signup',
+  primaryHref = '/join',
   primaryLabel = 'Create free account',
   secondaryHref = '/contact',
   secondaryLabel = 'Talk to us',

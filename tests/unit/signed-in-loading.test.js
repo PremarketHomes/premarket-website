@@ -68,7 +68,7 @@ describe('fewer repeated requests', () => {
     const edit = read('src/app/dashboard/edit/[id]/page.js');
     expect(edit).toContain("const likelyManager = userData?.isOfficeAdmin === true || ['bso', 'team'].includes(readDashboardRoleHint(user.uid));");
     expect(edit).toContain('const earlyRole = likelyManager ? checkRole() : null;');
-    expect(edit).toContain('const role = await (earlyRole || checkRole());');
-    expect(edit).toContain("if (role !== 'bso' && role !== 'officeAdmin' && role !== 'teamManager') {"); // the server still decides
+    expect(edit).toContain('const managed = await (earlyRole || checkRole());');
+    expect(edit).toContain("if ((role !== 'bso' && role !== 'officeAdmin' && role !== 'teamManager') || !managed.property) {"); // the server still decides
   });
 });

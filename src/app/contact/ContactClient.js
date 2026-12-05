@@ -340,9 +340,9 @@ export default function ContactClient() {
             {
               icon: MessageSquare,
               title: 'Buyer or buyer\'s agent?',
-              body: 'Sign up free in under a minute.',
-              href: '/signup',
-              cta: 'Create account',
+              body: 'No account needed: just open the link your agent sends.',
+              href: '/solutions/buyers',
+              cta: 'How it works',
             },
           ].map((c) => {
             const Icon = c.icon;

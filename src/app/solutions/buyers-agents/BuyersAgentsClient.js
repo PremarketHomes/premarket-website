@@ -30,7 +30,6 @@ export default function BuyersAgentsClient() {
         }
         subtitle="When a listing agent shares a Premarket property with you, you can submit an anonymous price opinion or register genuine interest — the same tools every buyer has, no special account required."
         primaryCta={{ href: '/contact', label: 'Talk to us' }}
-        secondaryCta={{ href: '/signup', label: 'Create a buyer account' }}
       />
 
       {/* What's real today */}
@@ -113,8 +112,8 @@ export default function BuyersAgentsClient() {
         subtitle="Anonymous price opinions and registered interest — the same tools every buyer has."
         primaryHref="/contact"
         primaryLabel="Talk to us"
-        secondaryHref="/signup"
-        secondaryLabel="Create a buyer account"
+        secondaryHref="/premarket"
+        secondaryLabel="How Premarket works"
       />
 
       <PublicSiteFooter />

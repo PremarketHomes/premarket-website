@@ -24,10 +24,9 @@ const REVIEWED_CLIENT_ACCESS = {
   // Price opinions and registrations are SEPARATE records (utils/opinionRecords.js); the rules refuse any record that
   // would hold a price together with buyer details.
   'src/app/components/PropertyPageClient.js': 4, // opinion create/update, registration create/update (separate records)
-  'src/app/tv/[id]/page.js': 2, // TV opinion create, sign-up registration create (separate record)
   'src/app/utils/kioskPersistence.js': 1, // iPad kiosk queue (setDoc merge; opinion and registration on separate ids)
+  // (the public TV display and the buyer dashboard, the other writer and reader, were retired with buyer accounts)
   // readers
-  'src/app/buyer-dashboard/hooks/useBuyerData.js': 1, // where userId == own uid (the buyer's own registrations)
   // (the agent dashboard and the Report page no longer read offers in the browser: the dashboard gets counts from
   // /api/offers/opinion-counts and every report viewer gets the server's separated report, opinionPrivacy.js, so raw
   // records, some of which are older records with a buyer's details next to their price, never reach an agent)

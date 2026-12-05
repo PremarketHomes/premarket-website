@@ -149,7 +149,6 @@ describe('wiring (every reader of opinions honours exclusions)', () => {
     'api/v1/trending-areas/route.js',
     'api/v1/contactComputation.js',
     'api/cron/market-report/route.js',
-    'api/buyer/feed/route.js',
     'api/offers/opinion-counts/route.js', // the agent dashboard's total (it no longer reads offers in the browser)
     'dashboard/admin/components/tabs/PropertiesTab.js',
   ];

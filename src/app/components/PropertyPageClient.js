@@ -244,10 +244,11 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
     if (!propertyId) return;
     const fetchProperty = async () => {
       try {
-        const docRef = doc(db, 'properties', propertyId);
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          const data = { id: docSnap.id, ...docSnap.data() };
+        // The campaign's buyer-facing view (allowlisted, server-side: services/publicCampaign.js). The property document
+        // itself is not publicly readable.
+        const res = await fetch(`/api/public/campaign?propertyId=${encodeURIComponent(propertyId)}`, { cache: 'no-store' });
+        const data = res.ok ? (await res.json()).property || null : null;
+        if (data) {
           setProperty(data);
 
           // Calculate price range based on property.price

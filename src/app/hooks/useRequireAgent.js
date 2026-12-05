@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
-import { isBuyerOnly, isLeadershipOnly } from '../utils/roles';
+import { isBuyerOnly, isLeadershipOnly, BUYER_HOME } from '../utils/roles';
 import { loginUrlForCurrentPage } from '../utils/loginRedirect';
 
 /**
@@ -24,7 +24,7 @@ export function useRequireAgent() {
       return;
     }
     if (isBuyerOnly(userData)) {
-      router.replace('/buyer-dashboard');
+      router.replace(BUYER_HOME);
       return;
     }
     // Leadership-only accounts have no agent dashboard: keep them within the Leadership Hub.

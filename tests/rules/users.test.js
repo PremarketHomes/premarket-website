@@ -253,6 +253,8 @@ describe('users collection', () => {
     ['activatedAt', 'fake-timestamp'],
     ['invitedBy', 'self'],
     ['teamId', 'some-team'],
+    // an approved apiAccess would unlock /api/v1 (every campaign's address, price and opinion statistics)
+    ['apiAccess', { apiKey: 'self-made', status: 'approved' }],
   ])('SECURITY: denies self-assigning %s at account creation', async (field, value) => {
     const db = getAuthedDb('user1');
     await assertFails(setDoc(doc(db, 'users', 'user1'), { firstName: 'Alice', [field]: value }));

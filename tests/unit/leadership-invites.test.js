@@ -323,9 +323,10 @@ describe('role separation and landing', () => {
     const { isLeadershipOnly, defaultDashboardFor } = await import('../../src/app/utils/roles');
     expect(defaultDashboardFor({ roles: ['leadership'] })).toBe('/dashboard/leadership');
     expect(defaultDashboardFor({ roles: ['leadership', 'agent'] })).toBe('/dashboard');
-    expect(defaultDashboardFor({ roles: ['leadership'], isBuyer: true })).toBe('/buyer-dashboard');
+    // legacy buyer-only accounts: the buyer dashboard was retired, so they land on the home page
+    expect(defaultDashboardFor({ roles: ['leadership'], isBuyer: true })).toBe('/');
     expect(defaultDashboardFor({ roles: ['agent'] })).toBe('/dashboard');
-    expect(defaultDashboardFor({ roles: ['buyer'] })).toBe('/buyer-dashboard');
+    expect(defaultDashboardFor({ roles: ['buyer'] })).toBe('/');
     expect(defaultDashboardFor({})).toBe('/dashboard');
     expect(isLeadershipOnly({ roles: ['leadership'] })).toBe(true);
     expect(isLeadershipOnly({ roles: ['leadership'], isAgent: true })).toBe(false);

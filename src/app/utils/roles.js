@@ -25,7 +25,11 @@ export function isLeadershipOnly(u) {
   return !!u?.roles?.includes('leadership') && !isAgent(u) && !isBuyer(u);
 }
 
+// Where a legacy buyer-only account lands: the buyer dashboard was retired (buyers need no account; they use the
+// campaign links agents send), so it goes to the home page. The account and its history are kept.
+export const BUYER_HOME = '/';
+
 export function defaultDashboardFor(u) {
   if (isLeadershipOnly(u)) return '/dashboard/leadership';
-  return isBuyerOnly(u) ? '/buyer-dashboard' : '/dashboard';
+  return isBuyerOnly(u) ? BUYER_HOME : '/dashboard';
 }

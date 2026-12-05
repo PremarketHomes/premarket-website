@@ -81,11 +81,6 @@ export default function Footer() {
             </h3>
             <ul className="space-y-3 text-slate-400 text-sm">
               <li>
-                <Link href="/signup" className="hover:text-white transition-colors">
-                  Create buyer account
-                </Link>
-              </li>
-              <li>
                 <Link href="/join" className="hover:text-white transition-colors">
                   Real estate agents — join here
                 </Link>
