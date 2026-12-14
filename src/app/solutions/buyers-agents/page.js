@@ -1,7 +1,7 @@
 import BuyersAgentsClient from './BuyersAgentsClient';
 
 export const metadata = {
-  title: "For Buyer's Agents — Price Opinions & Interest | Premarket",
+  title: "For Buyer's Agents — Price Opinions & Interest",
   description:
     "When a listing agent shares a Premarket property with you, submit an anonymous price opinion or register interest on behalf of your client — the same tools every buyer has.",
   keywords: [

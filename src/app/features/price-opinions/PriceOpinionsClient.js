@@ -66,31 +66,16 @@ export default function PriceOpinionsClient() {
           right={
             <div className="rounded-3xl border border-slate-200 bg-gradient-to-br from-orange-50 via-amber-50/40 to-white p-8 shadow-sm">
               <p className="text-[11px] font-bold text-[#c64500] uppercase tracking-widest mb-3">
-                Example campaign
+                How a buyer does it
               </p>
-              <p className="text-sm text-slate-500">42 Hill St, Newtown NSW</p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">Guide $1.85M</p>
-              <div className="mt-6 space-y-3">
-                {[
-                  ['Median opinion', '$1.74M', 'amber'],
-                  ['Lowest', '$1.62M', 'rose'],
-                  ['Highest', '$1.92M', 'emerald'],
-                  ['Opinions submitted', '23', 'blue'],
-                ].map(([k, v, tint]) => {
-                  const tintMap = {
-                    amber: 'text-amber-600 bg-amber-50',
-                    rose: 'text-rose-600 bg-rose-50',
-                    emerald: 'text-emerald-600 bg-emerald-50',
-                    blue: 'text-blue-600 bg-blue-50',
-                  };
-                  return (
-                    <div key={k} className="flex items-center justify-between bg-white rounded-xl border border-slate-200 px-4 py-3">
-                      <span className="text-sm text-slate-600">{k}</span>
-                      <span className={`text-sm font-bold px-2.5 py-1 rounded-md ${tintMap[tint]}`}>{v}</span>
-                    </div>
-                  );
-                })}
-              </div>
+              <p className="text-lg font-semibold text-slate-900 leading-snug">
+                Open the link. Move the slider. Confirm.
+              </p>
+              <p className="mt-4 text-base text-slate-600 leading-relaxed">
+                No account. The amount is saved without a name, email or phone. If the buyer also
+                registers interest, that is a different record: the agent receives their details,
+                and the price stays anonymous.
+              </p>
             </div>
           }
         />
@@ -117,20 +102,20 @@ export default function PriceOpinionsClient() {
             />
             <FeatureCard
               icon={Users}
-              title="Real buyers only"
-              description="Every opinion comes from a verified Premarket account. We strip noise, duplicates, and bots before the data is shown."
+              title="No account needed"
+              description="A buyer opens the link their agent sends and submits a price opinion without creating an account. The opinion is not tied to a Premarket login."
               accent="blue"
             />
             <FeatureCard
               icon={Scale}
-              title="Aggregated, not exposed"
-              description="Vendors see distributions — never individual numbers in isolation. The signal is the cluster, not the outlier."
+              title="A price, never a name"
+              description="The report lists anonymous amounts. A price is not attached to the buyer who gave it, including when that buyer also registers interest."
               accent="emerald"
             />
             <FeatureCard
               icon={MessageSquare}
-              title="Optional context"
-              description="Buyers can attach a one-line reason for their opinion. Sometimes that line is more valuable than the price itself."
+              title="Interest is a separate step"
+              description="Name, email and phone are collected only if the buyer registers interest. That record does not hold the price opinion."
               accent="violet"
             />
             <FeatureCard

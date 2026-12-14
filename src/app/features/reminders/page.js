@@ -1,7 +1,7 @@
 import RemindersClient from './RemindersClient';
 
 export const metadata = {
-  title: 'Reminders — Campaign Check-ins | Premarket',
+  title: 'Reminders — Campaign Check-ins',
   description:
     'Premarket emails you a check-in at 14 and 30 days to see whether a property has sold — one less thing to track manually.',
   keywords: [

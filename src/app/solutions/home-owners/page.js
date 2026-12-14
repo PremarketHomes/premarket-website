@@ -1,7 +1,7 @@
 import HomeOwnersClient from './HomeOwnersClient';
 
 export const metadata = {
-  title: 'For Home Owners — Test the Market Privately | Premarket',
+  title: 'For Home Owners — Test the Market Privately',
   description:
     'Find out what real buyers would pay for your home before you commit to a wider marketing campaign. Talk to your local agent about a private Premarket campaign.',
   keywords: [

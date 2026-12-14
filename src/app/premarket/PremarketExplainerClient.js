@@ -28,8 +28,8 @@ import {
 
 const FAQ = [
   {
-    q: 'Is Premarket free for buyers?',
-    a: "Yes — completely free, forever. We make money from real estate agents who run campaigns on the platform. Buyers and buyer's agents never pay a cent.",
+    q: 'What does a campaign cost?',
+    a: '$199 per campaign. No lock-in, no subscription. Pay per property. Buyers are not charged to open a link, share a price opinion, or register interest.',
   },
   {
     q: 'Can I list my own home as a vendor?',
@@ -37,7 +37,7 @@ const FAQ = [
   },
   {
     q: 'Will my home appear on realestate.com.au or Domain?',
-    a: "Only if you choose. Premarket campaigns can stay completely private — visible only to qualified buyers and buyer's agents on the platform. You decide when (and if) you go public.",
+    a: "Not through Premarket. The agent sends a private link to buyers in their own database. It is not a public listing, and there is no directory of other people's campaigns to browse.",
   },
   {
     q: "What's a 'price opinion'?",
@@ -52,8 +52,8 @@ const FAQ = [
     a: "They don't browse for them — an agent sends a direct link, usually by email, SMS or through their own database. Buyers open the property, share a price opinion or register interest, and don't need to create an account to do either.",
   },
   {
-    q: 'Is Premarket available across Australia?',
-    a: 'Yes. Premarket runs nationally, with active campaigns in every state and territory.',
+    q: 'Where is Premarket available?',
+    a: 'Premarket is for Australian real estate agents. It launched at Harcourts Property Hub on the Gold Coast in November 2026.',
   },
 ];
 
@@ -117,7 +117,7 @@ export default function PremarketExplainerClient() {
       {/* Big idea */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 py-24 sm:py-32 text-center">
         <PullQuote
-          quote="Three agents will give you three different appraisals. A hundred buyers give you a number with a story behind it."
+          quote="Three agents will give you three different appraisals. Anonymous buyer opinions give the conversation a number that is not just the agent's."
           author="The Premarket thesis"
         />
       </section>

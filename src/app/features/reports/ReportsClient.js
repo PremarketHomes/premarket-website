@@ -133,7 +133,7 @@ export default function ReportsClient() {
               <FeatureCard
                 icon={ShieldCheck}
                 title="Anonymous by default"
-                description="Buyer identities are masked in vendor-facing reports. Privacy is non-negotiable."
+                description="A price opinion is never stored with a name. Buyers who register interest share their contact details with the agent, on a separate record from the price."
                 accent="emerald"
               />
               <FeatureCard

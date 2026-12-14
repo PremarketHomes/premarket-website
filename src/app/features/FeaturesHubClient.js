@@ -85,9 +85,9 @@ export default function FeaturesHubClient() {
 
       <ClosingCTA
         title="See every feature in action"
-        subtitle="Spin up a free account in two minutes. No credit card. No commitment. Just real evidence."
+        subtitle="$199 per campaign. No lock-in, no subscription. Pay per property."
         primaryHref="/join"
-        primaryLabel="Create free account"
+        primaryLabel="Launch a campaign"
         secondaryHref="/contact"
         secondaryLabel="Talk to us"
       />

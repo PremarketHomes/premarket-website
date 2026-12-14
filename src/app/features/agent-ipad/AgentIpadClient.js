@@ -109,7 +109,7 @@ export default function AgentIpadClient() {
 
       <ClosingCTA
         title="No app to install"
-        subtitle="Free with every Premarket account. Just open it in Safari on any iPad."
+        subtitle="Included with a campaign. Just open it in Safari on any iPad."
         primaryHref="/join"
         primaryLabel="Get started"
         secondaryHref="/contact"

@@ -1,7 +1,7 @@
 import AgentIpadClient from './AgentIpadClient';
 
 export const metadata = {
-  title: 'Agent iPad Kiosk — Capture Buyer Feedback in the Field | Premarket',
+  title: 'Agent iPad Kiosk — Capture Buyer Feedback in the Field',
   description:
     'A kiosk mode for real estate agents, built for the open home. Opens in Safari on any iPad — no app to install. Capture buyer price opinions in person.',
   keywords: [

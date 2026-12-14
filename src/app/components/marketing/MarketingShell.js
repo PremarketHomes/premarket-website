@@ -334,7 +334,7 @@ export function ClosingCTA({
   title,
   subtitle,
   primaryHref = '/join',
-  primaryLabel = 'Create free account',
+  primaryLabel = 'Launch a campaign',
   secondaryHref = '/contact',
   secondaryLabel = 'Talk to us',
 }) {

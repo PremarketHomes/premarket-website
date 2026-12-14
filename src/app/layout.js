@@ -43,10 +43,10 @@ const antons = localFont({
 export const metadata = {
   metadataBase: new URL('https://premarket.homes'),
   title: {
-    default: "Premarket - Validate Property Prices with Real Buyer Feedback",
+    default: "Don't argue price with your vendor | Premarket",
     template: "%s | Premarket"
   },
-  description: "Premarket lets agents and homeowners validate property prices with real buyer feedback\u2014before or during a live listing\u2014so you attract stronger interest, build trust, and sell with confidence.",
+  description: "Send any property, on or off market, to your own buyer database. Buyers give anonymous price opinions. $199 per campaign. No lock-in, no subscription. Pay per property.",
   applicationName: 'Premarket',
   authors: [{ name: 'Premarket' }],
   generator: 'Next.js',
@@ -64,8 +64,8 @@ export const metadata = {
     apple: '/apple.png',
   },
   openGraph: {
-    title: "Premarket - Validate Property Prices with Real Buyer Feedback",
-    description: "Premarket lets agents and homeowners validate property prices with real buyer feedback\u2014before or during a live listing\u2014so you attract stronger interest, build trust, and sell with confidence.",
+    title: "Don't argue price with your vendor | Premarket",
+    description: "Send any property, on or off market, to your own buyer database. Buyers give anonymous price opinions. $199 per campaign. No lock-in, no subscription. Pay per property.",
     url: 'https://premarket.homes',
     siteName: 'Premarket',
     images: [
@@ -81,8 +81,8 @@ export const metadata = {
   },
   twitter: {
     card: 'summary',
-    title: "Premarket - Validate Property Prices with Real Buyer Feedback",
-    description: "Premarket lets agents and homeowners validate property prices with real buyer feedback\u2014before or during a live listing\u2014so you attract stronger interest, build trust, and sell with confidence.",
+    title: "Don't argue price with your vendor | Premarket",
+    description: "Send any property, on or off market, to your own buyer database. Buyers give anonymous price opinions. $199 per campaign. No lock-in, no subscription. Pay per property.",
     images: ['https://premarketvideos.b-cdn.net/assets/logo.png'],
   },
 };

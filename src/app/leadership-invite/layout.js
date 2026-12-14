@@ -1,6 +1,6 @@
 // The invitation URL carries a secret token: keep it out of search results and out of Referer headers.
 export const metadata = {
-  title: 'Leadership Hub invitation | Premarket',
+  title: 'Leadership Hub invitation',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

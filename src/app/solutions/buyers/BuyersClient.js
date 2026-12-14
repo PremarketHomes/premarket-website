@@ -57,14 +57,14 @@ export default function BuyersClient() {
           />
           <FeatureCard
             icon={Heart}
-            title="Keep track of what you're sent"
-            description="Create a free account and every property an agent shares with you stays saved, with your own notes, so nothing gets lost."
+            title="No account to create"
+            description="Open the link in the message from your agent. A price opinion and an interest registration both work without a Premarket account."
             accent="blue"
           />
           <FeatureCard
             icon={BarChart3}
-            title="See your own history"
-            description="Once you've shared a few opinions, your account shows you how your view of value compares over time."
+            title="The price stays off your name"
+            description="If you register interest, the agent receives your name and contact details on a separate record. That record does not include your price opinion."
             accent="emerald"
           />
         </div>

@@ -324,7 +324,7 @@ export default function AgentSignup() {
   return (
     <AuthShell
       title="Join Premarket"
-      subtitle="100% free. Start winning more listings today."
+      subtitle="$199 per campaign. No lock-in, no subscription. Pay per property."
     >
       <div className="flex rounded-xl bg-slate-100 p-1 mb-6">
         <button

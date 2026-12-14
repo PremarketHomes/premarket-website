@@ -1,7 +1,7 @@
 import PriceOpinionsClient from './PriceOpinionsClient';
 
 export const metadata = {
-  title: 'Price Opinions — Anonymous Buyer Pricing | Premarket',
+  title: 'Price Opinions — Anonymous Buyer Pricing',
   description:
     'Aggregate anonymous price opinions from real buyers into a clear, trustworthy market signal. The most polite negotiation tool ever invented for real estate.',
   keywords: [

@@ -1,7 +1,7 @@
 import PremarketExplainerClient from './PremarketExplainerClient';
 
 export const metadata = {
-  title: 'What is Premarket? — Real Buyer Evidence Before You List | Premarket',
+  title: 'What is Premarket? — Real Buyer Evidence Before You List',
   description:
     'Premarket is how Australian property gets tested before it goes to market — real, anonymous buyer evidence collected before you commit to a wider campaign.',
   keywords: [

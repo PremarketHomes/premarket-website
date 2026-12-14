@@ -1,7 +1,7 @@
 import ContactClient from './ContactClient';
 
 export const metadata = {
-  title: 'Contact Premarket — Sales, Support & General Enquiries',
+  title: 'Sales, support and general enquiries',
   description:
     "Talk to the Premarket team. Sales, support and general enquiries — we'll get back to you within one business day. Or email knockknock@premarket.homes directly.",
   keywords: ['contact premarket', 'premarket support', 'premarket sales'],

@@ -1,7 +1,7 @@
 import SolutionsHubClient from './SolutionsHubClient';
 
 export const metadata = {
-  title: 'Solutions for Home Owners, Buyers & Buyer\'s Agents | Premarket',
+  title: 'Solutions for Home Owners, Buyers & Buyer\'s Agents',
   description:
     'Premarket gives home owners real buyer evidence before they list, buyers early access and price opinions, and buyer\'s agents a first-mover advantage on every campaign.',
   keywords: [
