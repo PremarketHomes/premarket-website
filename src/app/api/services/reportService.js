@@ -163,7 +163,7 @@ export async function buildReport(propertyId) {
   };
 }
 
-async function generateReportPDF(report) {
+export async function generateReportPDF(report) {
   const title = report.property.title || 'Untitled Property';
   const address = report.property.formattedAddress || report.property.address || '';
   const listingPrice = report.property.price;

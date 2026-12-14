@@ -21,7 +21,7 @@ function getResend() {
 // sent — which is exactly what happened in production: the stored
 // RESEND_API_KEY was invalid, every send "succeeded" with no error
 // anywhere, and no email ever actually left Resend's side.
-export async function sendEmail({ to, subject, html, text, attachments, idempotencyKey }) {
+export async function sendEmail({ to, subject, html, text, attachments, idempotencyKey, replyTo, headers }) {
   // Every email carries a plain-text part; templates may pass their own.
   // On a preview deployment, email goes only to EMAIL_ALLOWLIST (default: nobody). Production is unaffected.
   const guarded = filterRecipients(to);
@@ -32,6 +32,9 @@ export async function sendEmail({ to, subject, html, text, attachments, idempote
   to = Array.isArray(to) ? guarded.allowed : guarded.allowed[0];
   const textPart = text || (html ? toPlainText(html) : undefined);
   const payload = { from: FROM_EMAIL, to, subject, html, text: textPart, attachments };
+  // Optional, and only added when given, so every existing email is sent exactly as before.
+  if (replyTo) payload.replyTo = replyTo;
+  if (headers && Object.keys(headers).length) payload.headers = headers;
   // Resend de-duplicates sends that share an Idempotency-Key (24h window) — a
   // second layer behind the durable emailLog claim in notificationService.js.
   const result = idempotencyKey

@@ -6,6 +6,7 @@ import { authFetch } from '../../../../utils/authFetch';
 import XeroReadinessPanel from './XeroReadinessPanel';
 import FounderNotificationsPanel from './FounderNotificationsPanel';
 import HphWeeklyReportPanel from './HphWeeklyReportPanel';
+import AgentReengagementPanel from './AgentReengagementPanel';
 
 // Firestore can hand this back as a real Timestamp, a serialized
 // {_seconds}, or a plain Date — same multi-shape handling used
@@ -354,6 +355,9 @@ export default function InvoicingSettings({ user, xeroConnected, xeroError, onXe
 
       {/* Weekly HPH report email (super-admin only) */}
       <HphWeeklyReportPanel />
+
+      {/* One-off top agent report email (super-admin only) */}
+      <AgentReengagementPanel />
 
       {/* Daily Market Report Recipients */}
       <div className="bg-white rounded-xl border border-slate-200 p-6">
