@@ -1,7 +1,7 @@
 import FeaturesHubClient from './FeaturesHubClient';
 
 export const metadata = {
-  title: 'Features — Reports, Price Opinions, Agent iPad | Premarket',
+  title: 'Features — Reports, Price Opinions, Agent iPad',
   description:
     'What Premarket gives agents: vendor reports built from real buyer evidence, anonymous buyer price opinions, and a purpose-built field kiosk for the open home.',
   keywords: [

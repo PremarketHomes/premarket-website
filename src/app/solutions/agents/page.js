@@ -1,7 +1,7 @@
 import AgentsClient from './AgentsClient';
 
 export const metadata = {
-  title: 'For Listing Agents — Win More Listings With Real Buyer Evidence | Premarket',
+  title: 'For Listing Agents — Win More Listings With Real Buyer Evidence',
   description:
     'Walk into every appraisal with live buyer evidence in hand. Premarket campaigns let listing agents test the market privately, give vendors confidence, and convert more appraisals into listings.',
   keywords: [

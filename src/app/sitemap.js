@@ -13,6 +13,9 @@
 //     them offers no search value and can create a confusing search
 //     result (a form instead of content), so they're intentionally left
 //     out rather than "blindly added" per instruction
+//   - /find-property — without a property id the page is empty. Campaigns
+//     are private links, not a directory. The route stays; it is not
+//     listed here and not linked from the public nav.
 //
 // Individual property campaign pages (/find-property?propertyId=...) are
 // NOT enumerated here and must not be — Premarket properties are private,
@@ -37,9 +40,9 @@ export default function sitemap() {
       priority: 0.9,
     },
     {
-      url: `${baseUrl}/find-property`,
+      url: `${baseUrl}/offices`,
       lastModified: now,
-      changeFrequency: 'daily',
+      changeFrequency: 'monthly',
       priority: 0.8,
     },
     {

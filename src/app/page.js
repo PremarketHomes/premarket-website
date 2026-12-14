@@ -1,19 +1,16 @@
-// app/page.js - Public Homepage
-// PROTOTYPE BRANCH: homepage body swapped for the visual-concept prototype
-// (HomepageStoryPrototype). Nothing else on this page — metadata, schema,
-// FAQ markup — has been changed. Not intended to be merged as-is; see
-// src/app/components/homepage-prototype/ for the isolated prototype code.
+// Public homepage. Body is HomepageStoryPrototype (the current marketing
+// homepage). Metadata and FAQ schema below match that page.
 import HomepageStoryPrototype from './components/homepage-prototype/HomepageStoryPrototype';
 import SchemaOrganization from './components/SchemaOrganization';
 import SchemaWebsite from './components/SchemaWebsite';
 
 export const metadata = {
-  title: "Premarket - Validate Property Prices with Real Buyer Feedback",
-  description: "Premarket lets agents and homeowners validate property prices with real buyer feedback\u2014before or during a live listing\u2014so you attract stronger interest, build trust, and sell with confidence.",
+  title: { absolute: "Don't argue price with your vendor | Premarket" },
+  description: "Send any property, on or off market, to your own buyer database. Buyers give anonymous price opinions. $199 per campaign. No lock-in, no subscription. Pay per property.",
   keywords: "property price validation, buyer price opinions, real estate listings, property listings australia, premarket homes, property prices, real estate australia, buyer feedback",
   openGraph: {
-    title: "Premarket - Validate Property Prices with Real Buyer Feedback",
-    description: "Premarket lets agents and homeowners validate property prices with real buyer feedback\u2014before or during a live listing\u2014so you attract stronger interest, build trust, and sell with confidence.",
+    title: "Don't argue price with your vendor | Premarket",
+    description: "Send any property, on or off market, to your own buyer database. Buyers give anonymous price opinions. $199 per campaign. No lock-in, no subscription. Pay per property.",
     url: 'https://premarket.homes',
     siteName: 'Premarket',
     images: [
@@ -29,8 +26,8 @@ export const metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Premarket - Validate Property Prices with Real Buyer Feedback',
-    description: 'Premarket lets agents and homeowners validate property prices with real buyer feedback\u2014before or during a live listing\u2014so you attract stronger interest, build trust, and sell with confidence.',
+    title: "Don't argue price with your vendor | Premarket",
+    description: 'Send any property, on or off market, to your own buyer database. Buyers give anonymous price opinions.',
     images: ['https://premarket.homes/assets/twitter-image-agents.jpg'],
   },
   alternates: {
@@ -61,7 +58,7 @@ const buyerFAQs = [
   },
   {
     question: "Do I need an account to share a price opinion?",
-    answer: "No. Anyone with a property link from their agent can share a price opinion or register interest without creating an account. Buyers who want to keep track of what they've been sent can optionally create a free account."
+    answer: "No. Anyone with a property link from their agent can share an anonymous price opinion or register interest without creating an account. A price opinion is stored without a name, email or phone. Registering interest is a separate step, and that is when the agent receives contact details."
   },
   {
     question: "What are buyer price opinions?",

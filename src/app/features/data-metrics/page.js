@@ -7,7 +7,7 @@ import DataMetricsClient from './DataMetricsClient';
 // deleted. noindex so it isn't picked up/re-indexed by search engines
 // while dormant and unlinked from the rest of the public site.
 export const metadata = {
-  title: 'PHI Data Metrics — Eight Suburb Indicators | Premarket',
+  title: 'PHI Data Metrics — Eight Suburb Indicators',
   description:
     'The Premarket Health Indicators (PHI) are eight indicators computed daily from real buyer activity — price opinions, registered interest and engagement — not historical settlements.',
   alternates: { canonical: 'https://premarket.homes/features/data-metrics' },

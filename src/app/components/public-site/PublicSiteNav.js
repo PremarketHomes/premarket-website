@@ -6,12 +6,15 @@ import BrandMark from '../BrandMark';
 /**
  * Canonical nav for the redesigned public site — one component, reused
  * everywhere (homepage and every other public page) instead of duplicating
- * nav markup per page. Exactly five elements: logo, one contextual
- * "how it works" link, Contact, Log in, Get started.
+ * nav markup per page. Logo, one contextual "how it works" link, Offices,
+ * Contact, Log in, Get started.
+ *
+ * /find-property is intentionally absent. Without a property id it is an
+ * empty campaign page. Campaigns are reached by the link an agent sends,
+ * not from this nav. The route itself stays.
  *
  * `howItWorksHref` / `howItWorksLabel` make the middle link contextual:
- *   - on the homepage, pass href="#send" label="How it works" (anchors
- *     into the homepage's own scroll story)
+ *   - on the homepage, pass href="#how-it-works" label="How it works"
  *   - everywhere else, pass href="/features" label="Features"
  *
  * `solid`:
@@ -36,11 +39,11 @@ export default function PublicSiteNav({ solid = true, howItWorksHref = '/feature
           : 'bg-slate-950/55 backdrop-blur-md border-b border-white/10'
       }`}
     >
-      <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2">
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-2 shrink-0">
           <BrandMark size={22} />
           <span
-            className={`font-bold text-lg tracking-tight transition-colors duration-500 ${
+            className={`font-bold text-lg tracking-tight whitespace-nowrap max-[380px]:hidden transition-colors duration-500 ${
               solid ? 'text-slate-900' : 'text-white'
             }`}
           >
@@ -48,18 +51,26 @@ export default function PublicSiteNav({ solid = true, howItWorksHref = '/feature
           </span>
         </Link>
 
-        <div className="flex items-center gap-5 sm:gap-6">
+        <div className="flex items-center gap-2.5 sm:gap-6 shrink-0">
           <Link
             href={howItWorksHref}
-            className={`hidden sm:inline text-sm font-medium transition-colors duration-500 ${
+            className={`hidden sm:inline text-sm font-medium whitespace-nowrap transition-colors duration-500 ${
               solid ? 'text-slate-600 hover:text-slate-900' : 'text-white/95 hover:text-white'
             }`}
           >
             {howItWorksLabel}
           </Link>
           <Link
+            href="/offices"
+            className={`text-sm font-medium whitespace-nowrap transition-colors duration-500 ${
+              solid ? 'text-slate-600 hover:text-slate-900' : 'text-white/95 hover:text-white'
+            }`}
+          >
+            Offices
+          </Link>
+          <Link
             href="/contact"
-            className={`hidden sm:inline text-sm font-medium transition-colors duration-500 ${
+            className={`hidden lg:inline text-sm font-medium whitespace-nowrap transition-colors duration-500 ${
               solid ? 'text-slate-600 hover:text-slate-900' : 'text-white/95 hover:text-white'
             }`}
           >
@@ -67,7 +78,7 @@ export default function PublicSiteNav({ solid = true, howItWorksHref = '/feature
           </Link>
           <Link
             href="/login"
-            className={`text-sm font-medium transition-colors duration-500 ${
+            className={`text-sm font-medium whitespace-nowrap transition-colors duration-500 ${
               solid ? 'text-slate-600 hover:text-slate-900' : 'text-white/95 hover:text-white'
             }`}
           >
@@ -75,7 +86,7 @@ export default function PublicSiteNav({ solid = true, howItWorksHref = '/feature
           </Link>
           <Link
             href="/join"
-            className="text-sm font-semibold px-4 py-2 rounded-xl bg-[#e48900] text-white hover:opacity-90 transition-opacity"
+            className="text-sm font-semibold whitespace-nowrap px-3 sm:px-4 py-2 rounded-xl bg-[#e48900] text-white hover:opacity-90 transition-opacity"
           >
             Get started
           </Link>

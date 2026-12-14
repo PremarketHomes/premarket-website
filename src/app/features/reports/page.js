@@ -1,7 +1,7 @@
 import ReportsClient from './ReportsClient';
 
 export const metadata = {
-  title: 'Vendor Reports — Built from Real Buyer Evidence | Premarket',
+  title: 'Vendor Reports — Built from Real Buyer Evidence',
   description:
     'Premarket reports reflect real buyer evidence the moment you open them — price opinion distribution and registered interest, in one beautifully formatted document you can share with vendors.',
   keywords: [

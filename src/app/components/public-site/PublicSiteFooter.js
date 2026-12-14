@@ -4,11 +4,11 @@ import BrandMark from '../BrandMark';
 /**
  * Canonical footer for the redesigned public site — replaces the old
  * large marketplace-style FooterLarge everywhere. Keeps only: Premarket,
- * Features, Contact, Privacy, Terms. No "Browse properties" link — the
- * public nav/footer should not position Premarket as a property
- * marketplace. /listings itself is untouched and still reachable
- * directly; it's just not linked from global chrome. Buyer signup is
- * deliberately not linked here either.
+ * Features, Offices, Contact, Privacy, Terms. No "Browse properties" or
+ * /find-property link. The public nav and footer should not position
+ * Premarket as a property marketplace. /listings itself is untouched and
+ * still reachable directly; it's just not linked from global chrome.
+ * Buyer signup is deliberately not linked here either.
  */
 export default function PublicSiteFooter() {
   return (
@@ -21,6 +21,7 @@ export default function PublicSiteFooter() {
 
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-slate-500">
           <Link href="/features" className="hover:text-slate-800">Features</Link>
+          <Link href="/offices" className="hover:text-slate-800">Offices</Link>
           <Link href="/contact" className="hover:text-slate-800">Contact</Link>
           <Link href="/privacy" className="hover:text-slate-800">Privacy</Link>
           <Link href="/terms" className="hover:text-slate-800">Terms</Link>

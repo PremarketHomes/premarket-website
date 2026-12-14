@@ -118,7 +118,7 @@ export default function HomeOwnersClient() {
             <FeatureCard
               icon={TrendingUp}
               title="Price with evidence, not opinion"
-              description="Three agents will give you three different appraisals. A hundred buyers give you a number with a story behind it."
+              description="An appraisal is one agent's opinion. Anonymous buyer price opinions are evidence from people the agent already knows, with no name on the number."
               accent="violet"
             />
             <FeatureCard
@@ -208,7 +208,7 @@ export default function HomeOwnersClient() {
 
       <ClosingCTA
         title="Talk to your agent about Premarket"
-        subtitle="Already have an agent? Ask them about a Premarket campaign — it's free for you to discuss and they may already be set up. Don't have one yet? We can help you find one."
+        subtitle="Already have an agent? Ask them about a Premarket campaign. A campaign is $199, paid per property. Don't have an agent yet? We can help you find one."
         primaryHref="/contact"
         primaryLabel="Find a Premarket agent"
         secondaryHref="/premarket"
