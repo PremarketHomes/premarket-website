@@ -17,18 +17,21 @@
 //              uploaded it. Test, hidden, pre-launch and staff-only campaigns, Premarket-excluded opinions (including
 //              test opinions) and held opinions never count.
 //   cross-check  the per-agent totals recomputed here must equal the leaderboard's, or nothing is prepared
-//   excluded   Premarket administrators (super-admins: the email comes from the Premarket team), accounts that aren't
-//              active, are unsubscribed or disabled (notificationService.checkRecipientEligibility), an account email
-//              that isn't the Firebase sign-in email, agents with no active campaign holding a price opinion (sold and
-//              archived campaigns don't count), and anyone the super-admin removes. The list is never filled with
-//              made-up or zero results: if fewer agents qualify, fewer are selected.
+//   excluded   Premarket administrators (super-admins: the email comes from the Premarket team), anyone who may not
+//              receive a commercial email (commercialEligibility: inactive or disabled accounts, the account-wide
+//              unsubscribe, the marketing-only unsubscribe, an address that isn't the verified sign-in email), agents
+//              with no active campaign holding a price opinion (sold and archived campaigns don't count), and anyone
+//              the super-admin removes. The list is never filled with made-up or zero results: if fewer agents
+//              qualify, fewer are selected.
+// Unsubscribe: this email's link is marketing-only (users.marketingUnsubscribed, /api/email-link/unsubscribe); it
+// never stops operational emails, which only read the account-wide `unsubscribed` flag (left untouched here).
 //   campaign   each agent's strongest active campaign: most price opinions, then registered buyers, then views, then
 //              the newest.
 //
 // Privacy: the email carries counts only (views, price opinions, registered buyers, a median from 3+ opinions that
 // the slider's limits couldn't have moved). Buyer identities are never read into the email. The attached PDF is the
 // existing report, unchanged (reportService.generateReportPDF), going to the campaign's own selling agent, who already
-// sees it in Premarket. Nothing here changes Firestore rules, billing, the weekly report or other notifications; the two
+// sees it in Premarket. A TEST copy's PDF has registered buyers' names and contact details anonymised. Nothing here changes Firestore rules, billing, the weekly report or other notifications; the two
 // new collections are server-only (the rules' default deny).
 import crypto from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
@@ -75,7 +78,12 @@ export const EXCLUSION_TEXT = {
   'account-disabled': 'Account disabled',
   'auth-disabled': 'Sign-in disabled',
   'no-auth-account': 'No sign-in account',
+  'marketing-unsubscribed': 'Unsubscribed from Premarket updates',
+  'email-not-verified': 'Sign-in email not verified',
 };
+// Why each recipient may receive this commercial email (Spam Act 2003, inferred consent): an existing business
+// relationship, checked for every recipient at selection and again at send time.
+export const CONSENT_BASIS = 'Inferred consent: active Premarket agent account (verified sign-in email) that has run a Premarket campaign with HPH; message relates to their work as a selling agent; not opted out';
 const exclusionText = (reason) => EXCLUSION_TEXT[reason] || (String(reason).startsWith('account-') ? `Account is ${String(reason).slice(8)}, not active` : String(reason));
 
 export class ReengagementError extends Error {
@@ -202,7 +210,9 @@ export function selectAgents({ snap, figures, opts = {}, people, statuses, size 
     if (!person) { exclude('eligibility-check-failed'); continue; }
     if (person.superAdmin === true) { exclude('premarket-team'); continue; }
     if (!person.eligibility?.ok) { exclude(person.eligibility?.reason || 'eligibility-check-failed'); continue; }
+    if (person.marketingUnsubscribed === true) { exclude('marketing-unsubscribed'); continue; }
     if (!person.emailMatchesAuth) { exclude('email-not-sign-in-address'); continue; }
+    if (person.emailVerified !== true) { exclude('email-not-verified'); continue; }
     const options = a.campaigns
       .filter((c) => !c.held && c.figures.priceOpinions > 0 && c.status && !INACTIVE.has(c.status))
       .sort((x, y) => (y.figures.priceOpinions - x.figures.priceOpinions) || (y.figures.registered - x.figures.registered)
@@ -229,6 +239,31 @@ export function listHash(selected) {
 }
 export const confirmPhrase = (batch) => `SEND ${batch.selected.length} EMAILS`;
 
+/**
+ * May this account receive a commercial (marketing) email? Every existing opt-out is respected: the account-wide
+ * "unsubscribed" flag and inactive or disabled accounts (notificationService.checkRecipientEligibility), plus the
+ * marketing-only opt-out this email's own Unsubscribe link sets (users.marketingUnsubscribed, which operational
+ * emails ignore). The address must be the agent's verified sign-in email.
+ */
+export async function commercialEligibility(uid, user, auth = getAuth()) {
+  const out = { eligibility: null, emailMatchesAuth: false, emailVerified: false, reason: null };
+  try {
+    out.eligibility = await checkRecipientEligibility(uid, user);
+    if (out.eligibility.ok) {
+      const a = await auth.getUser(uid);
+      out.emailMatchesAuth = Boolean(user.email && a?.email && String(user.email).trim().toLowerCase() === String(a.email).trim().toLowerCase());
+      out.emailVerified = a?.emailVerified === true;
+    }
+  } catch {
+    out.eligibility = { ok: false, reason: 'eligibility-check-failed' };
+  }
+  out.reason = !out.eligibility.ok ? out.eligibility.reason
+    : user?.marketingUnsubscribed === true ? 'marketing-unsubscribed'
+      : !out.emailMatchesAuth ? 'email-not-sign-in-address'
+        : !out.emailVerified ? 'email-not-verified' : null;
+  return out;
+}
+
 /** Live data -> selection (reads only). */
 export async function loadSelection({ db = adminDb, auth = getAuth(), now = new Date(), size = TOP_N, removed = {} } = {}) {
   const config = await getHphWeeklyConfig();
@@ -249,24 +284,17 @@ export async function loadSelection({ db = adminDb, auth = getAuth(), now = new 
     if (d.exists) statuses.set(p.id, campaignStatus(d.data() || {}));
   }));
 
-  // Each ranked agent's account: active, reachable, not unsubscribed, not a Premarket administrator.
+  // Each ranked agent's account: may they receive a commercial email? (commercialEligibility)
   const people = new Map();
   const uids = [...new Set(candidates.map((p) => sellingAgentUid(p, snap.users)).filter(Boolean))];
   await Promise.all(uids.map(async (uid) => {
     const d = await db.collection('users').doc(uid).get();
     const u = d.exists ? d.data() || {} : null;
-    let eligibility;
-    let emailMatchesAuth = false;
-    try {
-      eligibility = await checkRecipientEligibility(uid, u);
-      if (eligibility.ok) {
-        const a = await auth.getUser(uid);
-        emailMatchesAuth = Boolean(u.email && a?.email && String(u.email).trim().toLowerCase() === String(a.email).trim().toLowerCase());
-      }
-    } catch {
-      eligibility = { ok: false, reason: 'eligibility-check-failed' };
-    }
-    people.set(uid, { email: u?.email ? String(u.email).trim().toLowerCase() : null, firstName: u?.firstName || null, superAdmin: u?.superAdmin === true, eligibility, emailMatchesAuth });
+    const c = await commercialEligibility(uid, u, auth);
+    people.set(uid, {
+      email: u?.email ? String(u.email).trim().toLowerCase() : null, firstName: u?.firstName || null, superAdmin: u?.superAdmin === true,
+      eligibility: c.eligibility, marketingUnsubscribed: u?.marketingUnsubscribed === true, emailMatchesAuth: c.emailMatchesAuth, emailVerified: c.emailVerified,
+    });
   }));
 
   const selection = selectAgents({ snap, figures, opts, people, statuses, size, removed });
@@ -326,8 +354,24 @@ export async function batchStatus({ batchId = null, db = adminDb } = {}) {
 
 // ── building one agent's email + report (preview, test and live share this) ──────────────────────────────────────
 
+/**
+ * The report data for a TEST copy's PDF: registered buyers' names and contact details replaced, everything else as
+ * the agent's copy, and the title marked TEST COPY. The PDF code itself is the agent's, unchanged; only its input
+ * differs. Agents always receive their normal report.
+ */
+export function anonymiseReportForTest(report) {
+  return {
+    ...report,
+    property: { ...report.property, title: `TEST COPY · ${report.property?.title || 'Untitled Property'}` },
+    seriousBuyerDetails: (report.seriousBuyerDetails || []).map((b, i) => ({
+      ...b, name: `Registered buyer ${i + 1} (anonymised in this test copy)`, email: 'Contact details hidden in test copy', phone: null,
+      preferredLocations: [], minBudget: null, maxBudget: null,
+    })),
+  };
+}
+
 /** The agent's email and a FRESH copy of the campaign's existing PDF report, from the same moment's data. */
-export async function buildForRecipient(row, { recipientEmail, ctaUrl, test = null, now = new Date(), db = adminDb, probe } = {}) {
+export async function buildForRecipient(row, { recipientEmail, ctaUrl, unsubscribeUrl, test = null, now = new Date(), db = adminDb, probe } = {}) {
   const report = await buildReport(row.campaign.id); // the existing report, unchanged (reportService.js)
   const property = report.property;
   if (!property || property.id !== row.campaign.id) throw new ReengagementError('The report does not match the selected campaign', 500);
@@ -346,25 +390,30 @@ export async function buildForRecipient(row, { recipientEmail, ctaUrl, test = nu
     active: !INACTIVE.has(status),
     registeredMatchesReport: figures.registered === report.seriousCount,
     medianMatchesReport: figures.medianOpinion === null || figures.medianOpinion === report.combinedMedian,
-    reportPriceOpinionsLabel: report.seriousCount + report.passiveCount, // the PDF's "Price Opinions" also counts registrations without a price
+    dashboardPriceOpinions: sep.summary.opinions, // the campaign dashboard's "Price Opinions" (utils/opinionRecords.countsAsOpinion)
+    reportPriceOpinionsLabel: report.seriousCount + report.passiveCount, // the PDF's "Price Opinions": also counts registrations without a price
   };
-  const pdf = await generateReportPDF(report);
+  const pdf = await generateReportPDF(test ? anonymiseReportForTest(report) : report);
   const images = httpsImages(property.imageUrls);
   const [withHero] = await resolveHeroImages([{ imageUrls: images, imageUrl: images[0] || null }], probe ? { probe } : {});
   const address = shortAddress(property.formattedAddress || property.address) || row.campaign.shortAddress;
   const email = buildReengagementEmail({
     firstName: row.firstName, address, figures, hero: withHero?.hero || null, launchedAt: toIso(property.createdAt),
-    asAt: now.toISOString(), ctaUrl, recipientEmail, test,
+    asAt: now.toISOString(), ctaUrl, recipientEmail, unsubscribeUrl: unsubscribeUrl || (test ? TEST_UNSUBSCRIBE_URL : marketingUnsubscribeUrl(row.uid)), test,
   });
   const slug = address.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'Property';
   return {
     email, figures, checks, status, address,
-    pdf: { filename: `Premarket-Report-${slug}.pdf`, content: pdf, bytes: pdf.length, sha256: sha256(pdf), generatedAt: new Date().toISOString() },
+    pdf: { filename: `${test ? 'TEST-' : ''}Premarket-Report-${slug}.pdf`, content: pdf, bytes: pdf.length, sha256: sha256(pdf), generatedAt: new Date().toISOString(), anonymised: Boolean(test) },
     heroKind: withHero?.hero?.kind || null,
   };
 }
 
-const listUnsubscribe = (email) => ({ 'List-Unsubscribe': `<mailto:${REPLY_TO}?subject=Unsubscribe>, <${SITE}/unsubscribe?email=${encodeURIComponent(email)}>` });
+// The marketing-only unsubscribe, in the email's own header as well (mail apps show it as an Unsubscribe button).
+const listUnsubscribe = (url) => ({
+  'List-Unsubscribe': `<${url}>, <mailto:${REPLY_TO}?subject=Unsubscribe>`,
+  'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+});
 const findRow = (batch, uid) => {
   const row = (batch.selected || []).find((r) => r.uid === uid);
   if (!row) throw new ReengagementError('That agent is not in this batch', 404);
@@ -375,7 +424,8 @@ const findRow = (batch, uid) => {
 export async function previewForAgent({ batchId, uid, now = new Date() }) {
   const batch = await getBatch(batchId);
   const row = findRow(batch, uid);
-  return buildForRecipient(row, { recipientEmail: row.email, ctaUrl: `${SITE}${CREATE_CAMPAIGN_PATH}`, now });
+  // The preview's Unsubscribe link is the inert test one, so opening a preview can never unsubscribe the agent.
+  return buildForRecipient(row, { recipientEmail: row.email, ctaUrl: `${SITE}${CREATE_CAMPAIGN_PATH}`, unsubscribeUrl: TEST_UNSUBSCRIBE_URL, now });
 }
 
 /** Super-admin: one TEST copy of one agent's email, sent ONLY to the approved inbox. Writes only the batch's test log. */
@@ -397,7 +447,7 @@ export async function sendTest({ batchId, uid, adminUid, requestId, now = new Da
     const res = await send({
       to: config.recipient, subject: built.email.subject, html: built.email.html, text: built.email.text,
       attachments: [{ filename: built.pdf.filename, content: built.pdf.content }], replyTo: REPLY_TO,
-      headers: listUnsubscribe(config.recipient), idempotencyKey: `reengage_test__${requestId}`,
+      headers: listUnsubscribe(TEST_UNSUBSCRIBE_URL), idempotencyKey: `reengage_test__${requestId}`,
     });
     result = { accepted: !res?.suppressed, suppressed: res?.suppressed === true, providerId: res?.data?.id || null, error: null };
   } catch (err) {
@@ -416,29 +466,58 @@ export async function sendTest({ batchId, uid, adminUid, requestId, now = new Da
   return entry;
 }
 
-// ── click link: records that an agent pressed the button (counts and times only), then always goes to the page ──
-function linkKey(env = process.env) {
-  return env.CRON_SECRET ? crypto.createHmac('sha256', env.CRON_SECRET).update('agent-reengagement-link/v1').digest() : null;
-}
-export function linkToken(id, env = process.env) {
-  const key = linkKey(env);
+// ── signed links (keys derived from CRON_SECRET, one per purpose) ────────────────────────────────────────────────
+const CLICK_PURPOSE = 'agent-reengagement-link/v1';
+const UNSUBSCRIBE_PURPOSE = 'agent-marketing-unsubscribe/v1';
+const CLICK_ID_RE = /^[a-z0-9-]{3,60}__[A-Za-z0-9_-]{1,128}$/;
+const linkKey = (purpose, env) => (env.CRON_SECRET ? crypto.createHmac('sha256', env.CRON_SECRET).update(purpose).digest() : null);
+function sign(id, purpose, env) {
+  const key = linkKey(purpose, env);
   if (!key) return null;
   return `${Buffer.from(id).toString('base64url')}.${crypto.createHmac('sha256', key).update(id).digest('base64url').slice(0, 32)}`;
 }
-export function readLinkToken(token, env = process.env) {
-  const key = linkKey(env);
+function verify(token, purpose, idRe, env) {
+  const key = linkKey(purpose, env);
   if (!key || typeof token !== 'string' || token.length > 400) return null;
   const [idPart, sig] = token.split('.');
   if (!idPart || !sig || !/^[A-Za-z0-9_-]{32}$/.test(sig)) return null;
   const id = Buffer.from(idPart, 'base64url').toString('utf8');
-  if (!/^[a-z0-9-]{3,60}__[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
+  if (!idRe.test(id)) return null;
   const expected = crypto.createHmac('sha256', key).update(id).digest('base64url').slice(0, 32);
   return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
 }
+
+// The button: records that an agent pressed it (counts and times only), then always opens the create-campaign page.
+export const linkToken = (id, env = process.env) => sign(id, CLICK_PURPOSE, env);
+export const readLinkToken = (token, env = process.env) => verify(token, CLICK_PURPOSE, CLICK_ID_RE, env);
 export const trackedCreateUrl = (id, env = process.env) => {
   const t = linkToken(id, env);
   return t ? `${SITE}/api/email-link/reengage?t=${t}` : `${SITE}${CREATE_CAMPAIGN_PATH}`;
 };
+
+// Unsubscribe from Premarket updates (marketing only). Never expires. Test copies and previews carry an inert link.
+export const MARKETING_UNSUBSCRIBE_PATH = '/api/email-link/unsubscribe';
+export const TEST_UNSUBSCRIBE_URL = `${SITE}${MARKETING_UNSUBSCRIBE_PATH}?t=test`;
+export const marketingUnsubscribeToken = (uid, env = process.env) => sign(uid, UNSUBSCRIBE_PURPOSE, env);
+export const readMarketingUnsubscribeToken = (token, env = process.env) => verify(token, UNSUBSCRIBE_PURPOSE, /^[A-Za-z0-9_-]{1,128}$/, env);
+export const marketingUnsubscribeUrl = (uid, env = process.env) => {
+  const t = marketingUnsubscribeToken(uid, env);
+  return t ? `${SITE}${MARKETING_UNSUBSCRIBE_PATH}?t=${t}` : null;
+};
+
+/**
+ * Records a marketing-only opt-out on the account. Operational emails (buyer registrations, campaign links, weekly
+ * notices about the agent's own campaigns) do not read this flag, so they continue. The account-wide `unsubscribed`
+ * flag is not touched.
+ */
+export async function recordMarketingUnsubscribe(uid, { now = new Date(), source = 'agent-reengagement-email', db = adminDb } = {}) {
+  const ref = db.collection('users').doc(uid);
+  const snap = await ref.get();
+  if (!snap.exists) return { recorded: false };
+  if (snap.data()?.marketingUnsubscribed === true) return { recorded: true, already: true };
+  await ref.update({ marketingUnsubscribed: true, marketingUnsubscribedAt: now.toISOString(), marketingUnsubscribedSource: source });
+  return { recorded: true, already: false };
+}
 // Mail security scanners (Microsoft Safe Links, Proofpoint, Mimecast …) open links before the person does.
 export const LIKELY_SCANNER_UA = /bot|crawl|spider|preview|scan|safelinks|proofpoint|mimecast|barracuda|python|curl|wget|headless|go-http|java\/|okhttp|axios|node-fetch|undici/i;
 
@@ -480,6 +559,8 @@ export async function sendToAgent({ batchId, uid, adminUid, confirm, listHash: r
   if (confirm !== confirmPhrase(batch)) throw new ReengagementError(`Type ${confirmPhrase(batch)} to confirm`, 400);
   if (now.getTime() - Date.parse(batch.preparedAt) > MAX_BATCH_AGE_MS) throw new ReengagementError('This batch is more than 48 hours old. Prepare a fresh one so the figures are current.', 409);
   const row = findRow(batch, uid);
+  const unsub = marketingUnsubscribeUrl(uid);
+  if (!unsub) throw new ReengagementError('The unsubscribe link cannot be created on this deployment, so nothing was sent.', 500);
   const bref = db.collection(BATCHES).doc(batchId);
   if (!batch.approvedAt) await bref.update({ status: 'sending', approvedAt: now.toISOString(), approvedByUid: adminUid || null });
 
@@ -493,19 +574,18 @@ export async function sendToAgent({ batchId, uid, adminUid, confirm, listHash: r
   const skip = async (reason) => { await ref.update({ status: 'skipped', reason }); return { sent: false, reason }; };
 
   try {
-    // The recipient, again, at send time.
+    // The recipient, again, at send time: still eligible for a commercial email (every opt-out respected)?
     const userSnap = await db.collection('users').doc(uid).get();
     const user = userSnap.exists ? userSnap.data() : null;
-    const eligibility = await checkRecipientEligibility(uid, user);
-    if (!eligibility.ok) return await skip(eligibility.reason);
+    const commercial = await commercialEligibility(uid, user, auth || getAuth());
+    if (commercial.eligibility?.reason === 'eligibility-check-failed') throw new Error('Could not confirm the account right now');
+    if (commercial.reason) return await skip(commercial.reason);
     if (user.superAdmin === true) return await skip('premarket-team');
-    const signIn = await (auth || getAuth()).getUser(uid);
     const email = String(user.email).trim().toLowerCase();
-    if (!signIn?.email || String(signIn.email).trim().toLowerCase() !== email) return await skip('email-not-sign-in-address');
     if (email !== String(row.email).toLowerCase()) return await skip('email-changed-since-review');
 
     const baseline = await agentCampaignIds(uid, row.agent, { db });
-    const built = await buildForRecipient(row, { recipientEmail: email, ctaUrl: trackedCreateUrl(id), now, db });
+    const built = await buildForRecipient(row, { recipientEmail: email, ctaUrl: trackedCreateUrl(id), unsubscribeUrl: unsub, now, db });
     if (!built.checks.propertyMatches || !built.checks.sellingAgentMatches) return await skip('campaign-no-longer-theirs');
     if (!built.checks.active) return await skip('campaign-sold-or-archived');
     if (!built.checks.registeredMatchesReport || !built.checks.medianMatchesReport) return await skip('figures-do-not-match-report');
@@ -513,7 +593,7 @@ export async function sendToAgent({ batchId, uid, adminUid, confirm, listHash: r
     const res = await send({
       to: email, subject: built.email.subject, html: built.email.html, text: built.email.text,
       attachments: [{ filename: built.pdf.filename, content: built.pdf.content }], replyTo: REPLY_TO,
-      headers: listUnsubscribe(email), idempotencyKey: id,
+      headers: listUnsubscribe(unsub), idempotencyKey: id,
     });
     if (res?.suppressed) return await skip('suppressed-outside-production');
     await ref.update({
@@ -521,6 +601,7 @@ export async function sendToAgent({ batchId, uid, adminUid, confirm, listHash: r
       figures: built.figures, tiles: built.email.tiles.map((t) => t.key), heroKind: built.heroKind,
       reportGeneratedAt: built.pdf.generatedAt, reportSha256: built.pdf.sha256, reportBytes: built.pdf.bytes, reportFilename: built.pdf.filename,
       baselineCampaignCount: baseline.length, baselineCampaignIds: baseline.map((c) => c.id),
+      consent: { basis: CONSENT_BASIS, checkedAt: now.toISOString() }, unsubscribe: 'marketing-only',
       clickCount: 0, scannerOpens: 0, delivery: { lastEvent: 'sent', checkedAt: now.toISOString() },
     });
     return { sent: true, providerId: res?.data?.id || null };

@@ -2,21 +2,25 @@
 // (agentReengagement.js). A pure function of figures that were already worked out: no data access, no sending.
 //
 // Look: the standard Premarket shell (emailTemplates.wrapEmail: logo, card, footer with Unsubscribe and Privacy,
-// dark-mode rules), with a property hero, a prominent address and four large stat tiles on a dark panel.
+// dark-mode rules), with a property hero, a prominent address and large stat tiles on a dark panel: four tiles two by
+// two, or three (two side by side and one full width beneath them) when there are no registered buyers.
 // Email-safe: tables and inline styles only; the tiles use the hybrid "inline-block + Outlook ghost table" layout,
-// so they sit two by two on desktop and Outlook, and stack one per row on a phone with no media query (a forwarded
-// or Gmail-stripped copy keeps the same behaviour). Every number is HTML text, never an image, so the figures still
-// show when a mail client blocks pictures.
+// so they sit side by side on desktop and Outlook and stack on a phone. Every number is HTML text, never an image, so
+// the figures still show when a mail client blocks pictures.
 //
 // Honest by construction:
-//   - a tile is only shown when there is something true and positive to show: no zero "registered buyers" tile (the
-//     view-to-opinion rate takes its place), and no median from fewer than 3 price opinions or one that the buyer
-//     slider's limits could have moved (agentReengagement.campaignFigures decides; this file only renders)
+//   - a tile is only shown when there is something true to show: no zero "registered buyers" tile and no stand-in
+//     figure in its place, and no median from fewer than 3 price opinions or one that the buyer slider's limits could
+//     have moved (agentReengagement.campaignFigures decides; this file only renders)
+//   - a median from fewer than 10 price opinions is called an early indication, never presented as settled
 //   - counts only: no buyer name, contact detail or individual price appears anywhere in the email
+//   - the footer's Unsubscribe is a marketing-only opt-out: it never stops a campaign's operational emails
 import { wrapEmail, esc, COLORS } from './emailTemplates';
 
 export const SUBJECT_PREFIX = "Here's your Premarket report for ";
 export const CTA_TEXT = 'Launch your next Premarket campaign';
+export const EARLY_INDICATION_BELOW = 10; // price opinions: below this a median is "an early indication"
+const REASON = "You're receiving this because you've run a Premarket campaign with Harcourts Property Hub. Reply to this email to reach the Premarket team. Unsubscribing from Premarket updates won't stop emails about your campaigns.";
 const FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 const PANEL = '#0f172a';
 const TILE = '#1e293b';
@@ -42,40 +46,35 @@ export function compactMoney(v) {
   return `$${Math.round(n)}`;
 }
 
-/** Price opinions per 100 views: 9.96 -> '10%', 6.1 -> '6.1%'. Null when it can't be worked out. */
-export function opinionRate(priceOpinions, views) {
-  if (!(views > 0) || !(priceOpinions > 0)) return null;
-  const r = Math.round((1000 * priceOpinions) / views) / 10;
-  return r >= 10 ? `${Math.round(r)}%` : `${r}%`;
+/** The note under a median: how many price opinions it comes from, and "early indication" below 10. */
+export function medianNote(priceOpinions) {
+  return priceOpinions < EARLY_INDICATION_BELOW ? `Early indication · ${int(priceOpinions)} opinions` : `From ${int(priceOpinions)} price opinions`;
 }
 
 /**
  * The tiles, in the order Luke asked for: views, anonymous price opinions, registered interested buyers, median price
- * opinion. A registered-buyers tile with nothing to show is replaced by the view-to-opinion rate; a median that can't
- * be shown honestly is replaced by the rate if it isn't already there, otherwise left out (three tiles).
+ * opinion. With no registered buyer that tile is simply left out (three tiles); nothing stands in for it. A median
+ * that can't be shown honestly is left out too.
  * @param f { views, priceOpinions, registered, medianOpinion }  (medianOpinion null = don't show one)
  */
 export function reengagementTiles(f) {
-  const rateValue = opinionRate(f.priceOpinions, f.views);
-  const rate = rateValue ? { key: 'opinionRate', value: rateValue, label: 'View-to-opinion rate', note: `${int(f.priceOpinions)} price ${f.priceOpinions === 1 ? 'opinion' : 'opinions'} from ${int(f.views)} views` } : null;
   const tiles = [
     { key: 'views', value: int(f.views), label: 'Property views' },
     { key: 'priceOpinions', value: int(f.priceOpinions), label: f.priceOpinions === 1 ? 'Anonymous buyer price opinion' : 'Anonymous buyer price opinions' },
   ];
-  const third = f.registered > 0
-    ? { key: 'registered', value: int(f.registered), label: f.registered === 1 ? 'Registered interested buyer' : 'Registered interested buyers' }
-    : rate;
-  if (third) tiles.push(third);
+  if (f.registered > 0) tiles.push({ key: 'registered', value: int(f.registered), label: f.registered === 1 ? 'Registered interested buyer' : 'Registered interested buyers' });
   const money = compactMoney(f.medianOpinion);
-  const fourth = money
-    ? { key: 'median', value: money, label: 'Median buyer price opinion', note: `From ${int(f.priceOpinions)} price opinions` }
-    : (third?.key === 'opinionRate' ? null : rate);
-  if (fourth) tiles.push(fourth);
+  if (money) tiles.push({ key: 'median', value: money, label: 'Median buyer price opinion', note: medianNote(f.priceOpinions) });
   return tiles;
 }
 
-function tile(t) {
-  return `<div class="re-tile" style="display:inline-block; width:100%; max-width:${TILE_MAX}px; vertical-align:top; font-size:16px;">
+// On a phone the tiles stack; this lets every stacked tile use the full width (clients without media queries keep
+// the narrower tiles, which still read well).
+const EXTRA_CSS = `
+  @media only screen and (max-width: 520px) { .re-tile { max-width: 100% !important; } }`;
+
+function tile(t, { wide = false } = {}) {
+  return `<div class="re-tile" style="display:inline-block; width:100%; max-width:${wide ? TILE_MAX * 2 : TILE_MAX}px; vertical-align:top; font-size:16px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:5px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
       <td bgcolor="${TILE}" height="${TILE_HEIGHT}" valign="middle" style="background-color:${TILE}; border-radius:14px; height:${TILE_HEIGHT}px; padding:16px 12px 14px 12px; text-align:center; vertical-align:middle;">
@@ -89,11 +88,12 @@ function tile(t) {
 }
 
 function tilePanel(tiles) {
-  // Outlook (Word engine) ignores inline-block: a ghost table puts the tiles two to a row there.
+  // Two to a row; an odd last tile spans the full width beneath them. Outlook (Word engine) ignores inline-block, so a
+  // ghost table lays the rows out there.
   const rows = [];
   for (let i = 0; i < tiles.length; i += 2) rows.push(tiles.slice(i, i + 2));
   const body = rows.map((row) => `<!--[if mso]><table role="presentation" width="${TILE_MAX * 2}" cellpadding="0" cellspacing="0" border="0" align="center"><tr><![endif]-->
-${row.map((t) => `<!--[if mso]><td width="${row.length === 1 ? TILE_MAX * 2 : TILE_MAX}" valign="top" align="center"><![endif]-->${tile(t)}<!--[if mso]></td><![endif]-->`).join('\n')}
+${row.map((t) => `<!--[if mso]><td width="${row.length === 1 ? TILE_MAX * 2 : TILE_MAX}" valign="top" align="center"><![endif]-->${tile(t, { wide: row.length === 1 })}<!--[if mso]></td><![endif]-->`).join('\n')}
 <!--[if mso]></tr></table><![endif]-->`).join('\n');
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 10px 0;">
   <tr><td bgcolor="${PANEL}" align="center" style="background-color:${PANEL}; border-radius:18px; padding:10px; text-align:center; font-size:0; line-height:0;">
@@ -141,10 +141,11 @@ const para = (html, extra = '') => `<p class="t-body" style="margin:0 0 16px 0; 
  * @param {string|null} o.launchedAt  ISO time the campaign was created
  * @param {string} o.asAt             ISO time the figures were read
  * @param {string} o.ctaUrl           where the button goes (the agent's create-campaign page, possibly via the click link)
- * @param {string} o.recipientEmail   the address this copy goes to (Unsubscribe link)
+ * @param {string} o.recipientEmail   the address this copy goes to
+ * @param {string} o.unsubscribeUrl   the marketing-only unsubscribe link (agentReengagement.marketingUnsubscribeUrl)
  * @param {object|null} o.test        { agent, maskedEmail }: a test copy for the approved inbox, never sent to an agent
  */
-export function buildReengagementEmail({ firstName, address, figures, hero: heroImage = null, launchedAt = null, asAt, ctaUrl, recipientEmail, test = null }) {
+export function buildReengagementEmail({ firstName, address, figures, hero: heroImage = null, launchedAt = null, asAt, ctaUrl, recipientEmail, unsubscribeUrl, test = null }) {
   const tiles = reengagementTiles(figures);
   const name = String(firstName || '').trim() || 'there';
   const subject = `${test ? '[TEST] ' : ''}${SUBJECT_PREFIX}${address}`;
@@ -152,7 +153,7 @@ export function buildReengagementEmail({ firstName, address, figures, hero: hero
 
   const testBanner = test ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px 0;"><tr>
     <td bgcolor="#fffbeb" style="background-color:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:12px 16px; font-family:${FONT}; font-size:13px; line-height:20px; color:#92400e;">
-      <strong>TEST COPY, sent only to you.</strong> This is exactly what ${esc(test.agent)} (${esc(test.maskedEmail)}) would receive, with the same report attached. The button in a test copy is not tracked.
+      <strong>TEST COPY, sent only to you.</strong> This is what ${esc(test.agent)} (${esc(test.maskedEmail)}) would receive. In this copy only, registered buyers' names and contact details in the attached report are anonymised, the button is not tracked and the Unsubscribe link changes nothing.
     </td></tr></table>` : '';
 
   const launched = launchedAt ? `<p class="t-muted" style="margin:6px 0 0 0; font-family:${FONT}; font-size:13px; line-height:20px; color:${COLORS.muted};">Premarket campaign launched ${esc(longDate(launchedAt))}</p>` : '';
@@ -182,8 +183,10 @@ ${para('Thanks for being part of the Premarket journey.')}
     previewText,
     bodyHTML,
     recipientEmail,
-    reason: "You're receiving this because you've run a Premarket campaign with Harcourts Property Hub. Reply to this email to reach the Premarket team.",
+    reason: esc(REASON),
     orgLabel: 'Premarket Group Pty Ltd',
+    unsubscribeUrl: esc(unsubscribeUrl),
+    extraCss: EXTRA_CSS,
   });
 
   const tileText = tiles.map((t) => `- ${t.label}: ${t.value}${t.note ? ` (${t.note})` : ''}`).join('\n');
@@ -203,8 +206,9 @@ ${para('Thanks for being part of the Premarket journey.')}
     'Thanks for being part of the Premarket journey.',
     'Luke & Phil\nPremarket Homes',
     '--',
-    "You're receiving this because you've run a Premarket campaign with Harcourts Property Hub. Reply to this email to reach the Premarket team.",
-    `Unsubscribe: https://premarket.homes/unsubscribe?email=${encodeURIComponent(recipientEmail || '')}`,
+    REASON,
+    `Unsubscribe from Premarket updates: ${unsubscribeUrl}`,
+    'Premarket Group Pty Ltd · premarket.homes',
   ].filter((x) => x !== null).join('\n\n');
 
   return { subject, previewText, html, text, tiles };

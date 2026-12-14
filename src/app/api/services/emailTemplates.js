@@ -80,8 +80,10 @@ export function esc(value) {
  *   (contact form, invoice-run alerts) pass false; every email to a
  *   customer keeps the unsubscribe link.
  */
-export function wrapEmail({ previewText, bodyHTML, recipientEmail, reason, orgLabel = 'Premarket Australia', showUnsubscribe = true }) {
-  const unsubUrl = `${BASE_URL}/unsubscribe?email=${encodeURIComponent(recipientEmail || '')}`;
+// unsubscribeUrl / extraCss are optional: when left out, every email is exactly as before. A marketing email passes its
+// own marketing-only unsubscribe link (agentReengagement.js), so opting out of it never stops operational emails.
+export function wrapEmail({ previewText, bodyHTML, recipientEmail, reason, orgLabel = 'Premarket Australia', showUnsubscribe = true, unsubscribeUrl = null, extraCss = '' }) {
+  const unsubUrl = unsubscribeUrl || `${BASE_URL}/unsubscribe?email=${encodeURIComponent(recipientEmail || '')}`;
   const year = new Date().getFullYear();
   // Zero-width padding stops clients appending body text to the preview.
   const preheader = previewText ? `${previewText}${'&#8199;&zwnj;'.repeat(40)}` : '';
@@ -99,7 +101,7 @@ export function wrapEmail({ previewText, bodyHTML, recipientEmail, reason, orgLa
   <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
   <style>table, td, p, a, h1, h2 { font-family: Arial, Helvetica, sans-serif !important; }</style>
   <![endif]-->
-  <style>${DARK_CSS}</style>
+  <style>${DARK_CSS}${extraCss}</style>
 </head>
 <body class="bg-page" bgcolor="${COLORS.page}" style="margin:0; padding:0; background-color:${COLORS.page}; font-family:${FONT}; color:${COLORS.body}; -webkit-text-size-adjust:100%;">
   <div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:${COLORS.page};">${preheader}</div>

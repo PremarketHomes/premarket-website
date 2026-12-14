@@ -21,10 +21,12 @@ vi.mock('../../src/app/api/services/resendService', async (importOriginal) => ({
   sendEmail: (...a) => sendEmail(...a),
   resend: () => ({ emails: { get: async (id) => ({ data: { id, last_event: 'delivered' } }) } }),
 }));
+// The PDF stands in as the data it was drawn from, so tests can see exactly what a report would print.
 vi.mock('../../src/app/api/services/reportService', async (importOriginal) => ({
   ...(await importOriginal()),
-  generateReportPDF: async (report) => Buffer.from(`%PDF-1.3 fake report for ${report.property.id}`),
+  generateReportPDF: async (report) => Buffer.from(JSON.stringify({ id: report.property.id, title: report.property.title || null, buyers: report.seriousBuyerDetails })),
 }));
+const pdfData = (m) => JSON.parse(String(m.attachments[0].content));
 vi.mock('../../src/app/api/services/hphWeeklyHero', async (importOriginal) => ({
   ...(await importOriginal()),
   resolveHeroImages: async (featured) => featured.map((f) => ({ ...f, hero: f.imageUrls?.[0] ? { src: f.imageUrls[0], width: 600, height: null, kind: 'original' } : null })),
@@ -61,7 +63,7 @@ function seed({ agents = null, config = { recipient: APPROVED } } = {}) {
   authUsers = {};
   const person = (uid, first, last, extra = {}) => {
     users[uid] = { officeId: HPH_OFFICE_ID, firstName: first, lastName: last, agent: true, email: `${uid}@example.com`, accountStatus: 'active', ...extra };
-    authUsers[uid] = { uid, email: `${uid}@example.com`, disabled: false };
+    authUsers[uid] = { uid, email: `${uid}@example.com`, emailVerified: true, disabled: false };
   };
   let n = 0;
   const campaign = (id, owner, opinions, { views = 100, status = 'live', agentName = null, test = false, serious = 0, amount = 1000000 } = {}) => {
@@ -159,6 +161,16 @@ describe('selection: who gets the email', () => {
     expect(batch.selected.map((r) => r.uid)).toEqual(['a3', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a13', 'a14']);
   });
 
+  it('only includes agents who may receive a commercial email: every opt-out respected, verified sign-in email', async () => {
+    await fakeDb.collection('users').doc('a7').update({ marketingUnsubscribed: true });
+    authUsers.a8.emailVerified = false;
+    await fakeDb.collection('users').doc('a9').update({ accountStatus: 'suspended' });
+    const batch = await prepare();
+    const reason = (uid) => batch.excluded.find((e) => e.uid === uid)?.reason;
+    expect([reason('a4'), reason('a7'), reason('a8'), reason('a9')]).toEqual(['unsubscribed', 'marketing-unsubscribed', 'email-not-verified', 'account-suspended']);
+    expect(batch.selected.map((r) => r.uid)).toEqual(['a1', 'a2', 'a3', 'a6', 'a10', 'a11', 'a12', 'a13', 'a14', 'a15']);
+  });
+
   it('preparing writes only the batch record and sends nothing; only a super-admin can prepare', async () => {
     expect((await call('', 'POST', null, {})).status).toBe(401);
     expect((await call('', 'POST', 'agentUser', {})).status).toBe(403);
@@ -185,16 +197,27 @@ describe('figures and tiles: nothing misleading', () => {
     expect(svc.campaignFigures(prop, [{ offerAmount: 900000 }], { held: true }).priceOpinions).toBe(0);
   });
 
-  it('replaces a zero registered-buyers tile with the view-to-opinion rate, and drops a median it cannot show', () => {
-    expect(tpl.reengagementTiles({ views: 155, priceOpinions: 15, registered: 0, medianOpinion: 1180000 }).map((t) => [t.key, t.value]))
-      .toEqual([['views', '155'], ['priceOpinions', '15'], ['opinionRate', '9.7%'], ['median', '$1.18M']]);
-    expect(tpl.reengagementTiles({ views: 281, priceOpinions: 28, registered: 1, medianOpinion: null }).map((t) => t.key))
-      .toEqual(['views', 'priceOpinions', 'registered', 'opinionRate']);
+  it('shows three tiles when there is no registered buyer (nothing stands in for it), four when there is', () => {
+    const three = tpl.reengagementTiles({ views: 155, priceOpinions: 15, registered: 0, medianOpinion: 1180000 });
+    expect(three.map((t) => [t.key, t.value])).toEqual([['views', '155'], ['priceOpinions', '15'], ['median', '$1.18M']]);
+    expect(tpl.reengagementTiles({ views: 281, priceOpinions: 28, registered: 1, medianOpinion: 705000 }).map((t) => t.key))
+      .toEqual(['views', 'priceOpinions', 'registered', 'median']);
     expect(tpl.reengagementTiles({ views: 50, priceOpinions: 2, registered: 0, medianOpinion: null }).map((t) => t.key))
-      .toEqual(['views', 'priceOpinions', 'opinionRate']);
+      .toEqual(['views', 'priceOpinions']);
+    const html = tpl.buildReengagementEmail({ firstName: 'G', address: 'A', figures: { views: 155, priceOpinions: 15, registered: 0, medianOpinion: 1180000 }, asAt: NOW.toISOString(), ctaUrl: 'https://x', recipientEmail: 'g@example.com', unsubscribeUrl: 'https://u' }).html;
+    expect(html).not.toMatch(/view-to-opinion|conversion|opinion rate/i);
+    expect(html.match(/class="re-tile"/g)).toHaveLength(3);
+    expect(html).toContain('max-width:480px'); // the third tile spans the full width beneath the other two
     expect(tpl.compactMoney(705000)).toBe('$705K');
     expect(tpl.compactMoney(1525000)).toBe('$1.525M');
     expect(tpl.compactMoney(1500000)).toBe('$1.5M');
+  });
+
+  it('calls a median from fewer than 10 price opinions an early indication', () => {
+    const note = (n) => tpl.reengagementTiles({ views: 100, priceOpinions: n, registered: 0, medianOpinion: 760000 }).find((t) => t.key === 'median').note;
+    expect(note(3)).toBe('Early indication · 3 opinions');
+    expect(note(9)).toBe('Early indication · 9 opinions');
+    expect(note(10)).toBe('From 10 price opinions');
   });
 });
 
@@ -202,6 +225,7 @@ describe('the email', () => {
   const base = {
     firstName: 'Jodi', address: '7/2311 Gold Coast Highway, Mermaid Beach', figures: { views: 281, priceOpinions: 28, registered: 1, medianOpinion: 705000 },
     asAt: '2026-12-14T22:00:00Z', ctaUrl: 'https://premarket.homes/dashboard/add', recipientEmail: 'jodi@example.com', launchedAt: '2026-11-30T01:00:00Z',
+    unsubscribeUrl: 'https://premarket.homes/api/email-link/unsubscribe?t=abc.def',
   };
   it('uses the approved subject and wording, word for word', () => {
     const e = tpl.buildReengagementEmail(base);
@@ -221,7 +245,11 @@ describe('the email', () => {
     expect(e.html).toContain('Luke &amp; Phil');
     expect(e.html).toContain('<strong class="t-ink" style="color:#0f172a;">7/2311 Gold Coast Highway, Mermaid Beach</strong>!');
     expect(e.html).toContain('href="https://premarket.homes/dashboard/add"');
-    expect(e.html).toContain('/unsubscribe?email=jodi%40example.com');
+    // The footer's Unsubscribe is the marketing-only link, never the account-wide one.
+    expect(e.html).toContain('href="https://premarket.homes/api/email-link/unsubscribe?t=abc.def"');
+    expect(e.html).not.toContain('/unsubscribe?email=');
+    expect(e.html).toContain('Unsubscribing from Premarket updates won&#39;t stop emails about your campaigns.');
+    expect(e.text).toContain('Unsubscribe from Premarket updates: https://premarket.homes/api/email-link/unsubscribe?t=abc.def');
     expect(e.html).toContain('$705K');
     expect(e.html).not.toContain('[TEST]');
   });
@@ -235,7 +263,7 @@ describe('the email', () => {
 });
 
 describe('test copies: approved inbox only', () => {
-  it('sends ONE copy with the agent’s personalisation and report to the approved inbox, and nothing to the agent', async () => {
+  it('sends ONE labelled copy with the agent’s personalisation and an anonymised report to the approved inbox, and nothing to the agent', async () => {
     const batch = await prepare();
     const res = await call('/test', 'POST', 'boss', { batchId: batch.batchId, uid: 'a2', requestId: 'req-abcdef01' });
     const out = await res.json();
@@ -248,10 +276,18 @@ describe('test copies: approved inbox only', () => {
     expect(m.subject).toBe("[TEST] Here's your Premarket report for P-A2 Example St, Robina");
     expect(m.html).toContain('Morning Agent2,');
     expect(m.attachments).toHaveLength(1);
-    expect(m.attachments[0].filename).toBe('Premarket-Report-P-A2-Example-St-Robina.pdf');
-    expect(String(m.attachments[0].content)).toContain('fake report for p-a2');
+    expect(m.attachments[0].filename).toBe('TEST-Premarket-Report-P-A2-Example-St-Robina.pdf');
+    // The test copy's report: same campaign, labelled, registered buyer anonymised.
+    const pdf = pdfData(m);
+    expect(pdf.id).toBe('p-a2');
+    expect(pdf.title).toMatch(/^TEST COPY · /);
+    expect(pdf.buyers).toHaveLength(1);
+    expect(pdf.buyers[0]).toMatchObject({ name: 'Registered buyer 1 (anonymised in this test copy)', email: 'Contact details hidden in test copy', phone: null });
+    expect(String(m.attachments[0].content)).not.toMatch(/Secret Buyer|secret\.buyer@/);
     expect(m.replyTo).toBe('knockknock@premarket.homes');
-    expect(m.headers['List-Unsubscribe']).toContain('https://premarket.homes/unsubscribe?email=');
+    // The test copy's unsubscribe links are inert.
+    expect(m.headers['List-Unsubscribe']).toBe('<https://premarket.homes/api/email-link/unsubscribe?t=test>, <mailto:knockknock@premarket.homes?subject=Unsubscribe>');
+    expect(m.html).toContain('href="https://premarket.homes/api/email-link/unsubscribe?t=test"');
     expect(m.html).not.toContain('Secret Buyer'); expect(m.html).not.toContain('secret.buyer@');
     expect(fakeDb._all(svc.SENDS)).toHaveLength(0);
     expect(fakeDb._get(`${svc.BATCHES}/${batch.batchId}`).lastTest).toMatchObject({ uid: 'a2', accepted: true, checks: { propertyMatches: true, sellingAgentMatches: true } });
@@ -291,10 +327,22 @@ describe('live sends: approval, one per agent, re-checked at send time', () => {
     expect(m).not.toHaveProperty('cc'); expect(m).not.toHaveProperty('bcc');
     expect(m.idempotencyKey).toBe('hph-top10-2026-12__a2');
     expect(m.html).toMatch(/href="https:\/\/premarket\.homes\/api\/email-link\/reengage\?t=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{32}"/);
+    // The agent's own, normal report: same campaign, real registered buyer, no TEST label.
+    expect(m.attachments[0].filename).toBe('Premarket-Report-P-A2-Example-St-Robina.pdf');
+    const pdf = pdfData(m);
+    expect(pdf.id).toBe('p-a2');
+    expect(pdf.title).toBeNull();
+    expect(pdf.buyers[0]).toMatchObject({ name: 'Secret Buyer', email: 'secret.buyer@example.com' });
+    expect(m.subject).not.toContain('TEST'); expect(m.html).not.toContain('TEST COPY');
+    // Marketing-only unsubscribe, signed for this agent, in the footer and the header (with one-click).
+    const unsub = svc.marketingUnsubscribeUrl('a2');
+    expect(m.html).toContain(`href="${unsub}"`);
+    expect(m.headers).toEqual({ 'List-Unsubscribe': `<${unsub}>, <mailto:knockknock@premarket.homes?subject=Unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
     const rec = fakeDb._get(`${svc.SENDS}/hph-top10-2026-12__a2`);
     expect(rec).toMatchObject({
       status: 'sent', recipientUid: 'a2', recipientEmail: 'a2@example.com', propertyId: 'p-a2', providerId: 'msg-a2',
       baselineCampaignCount: 1, baselineCampaignIds: ['p-a2'], clickCount: 0, figures: { priceOpinions: 18, registered: 1 },
+      consent: { basis: svc.CONSENT_BASIS }, unsubscribe: 'marketing-only',
     });
     expect(rec.reportSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(rec.reportGeneratedAt).toBeTruthy();
@@ -305,10 +353,12 @@ describe('live sends: approval, one per agent, re-checked at send time', () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
-  it('skips an agent who unsubscribed after review, or whose campaign has since sold', async () => {
+  it('skips an agent who unsubscribed (either way) after review, or whose campaign has since sold', async () => {
     const batch = await prepare();
     await fakeDb.collection('users').doc('a1').update({ unsubscribed: true });
     expect(await live(batch, 'a1')).toEqual({ sent: false, reason: 'unsubscribed' });
+    await fakeDb.collection('users').doc('a2').update({ marketingUnsubscribed: true });
+    expect(await live(batch, 'a2')).toEqual({ sent: false, reason: 'marketing-unsubscribed' });
     await fakeDb.collection('properties').doc('p-a7').update({ archived: true, archivedReason: 'sold' });
     expect(await live(batch, 'a7')).toEqual({ sent: false, reason: 'campaign-sold-or-archived' });
     expect(sendEmail).not.toHaveBeenCalled();
@@ -317,6 +367,41 @@ describe('live sends: approval, one per agent, re-checked at send time', () => {
   it('refuses a batch more than 48 hours old', async () => {
     const batch = await prepare();
     await expect(live(batch, 'a1', { now: new Date(NOW.getTime() + 49 * 3600e3) })).rejects.toThrow(/more than 48 hours/);
+  });
+});
+
+describe('marketing-only unsubscribe', () => {
+  const route = () => import('../../src/app/api/email-link/unsubscribe/route.js');
+  const req = (method, t, body) => new Request(`https://premarket.homes/api/email-link/unsubscribe?t=${encodeURIComponent(t)}`, { method, ...(body ? { body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } } : {}) });
+
+  it('opening the link only asks to confirm; confirming opts out of marketing and nothing else', async () => {
+    const { GET, POST } = await route();
+    const t = svc.marketingUnsubscribeToken('a1');
+    const page = await GET(req('GET', t));
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('<form method="post"');
+    expect(fakeDb._get('users/a1').marketingUnsubscribed).toBeUndefined(); // a scanner opening the link changes nothing
+
+    const done = await POST(req('POST', t, 'List-Unsubscribe=One-Click')); // the page's button, or a mail app's one-click
+    expect(done.status).toBe(200);
+    expect(await done.text()).toContain('You’ll still receive emails about your own Premarket campaigns'.replace('You’ll', 'You will'));
+    const u = fakeDb._get('users/a1');
+    expect(u).toMatchObject({ marketingUnsubscribed: true, marketingUnsubscribedSource: 'agent-reengagement-email' });
+    expect(u.unsubscribed).toBeUndefined(); // the account-wide flag is untouched
+    const { checkRecipientEligibility } = await import('../../src/app/api/services/notificationService');
+    expect(await checkRecipientEligibility('a1', u)).toEqual({ ok: true }); // operational emails continue
+    expect((await svc.commercialEligibility('a1', u)).reason).toBe('marketing-unsubscribed'); // this email does not
+  });
+
+  it('a test-copy link or an altered link changes nothing', async () => {
+    const { POST } = await route();
+    expect((await POST(req('POST', 'test'))).status).toBe(200);
+    const forged = `${Buffer.from('a1').toString('base64url')}.${svc.marketingUnsubscribeToken('a2').split('.')[1]}`;
+    const bad = await POST(req('POST', forged));
+    expect(bad.status).toBe(400);
+    expect(await bad.text()).toContain('knockknock@premarket.homes');
+    expect(fakeDb._get('users/a1').marketingUnsubscribed).toBeUndefined();
+    expect(svc.readLinkToken(svc.marketingUnsubscribeToken('a1'))).toBeNull(); // a click token and an unsubscribe token are not interchangeable
   });
 });
 

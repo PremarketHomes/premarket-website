@@ -62,7 +62,7 @@ export default function AgentReengagementPanel() {
   }
 
   async function sendTest(row) {
-    if (!confirm(`Send ONE test copy of ${row.agent}'s email, with their report attached, to the approved inbox only? The subject starts with [TEST]. Nothing goes to ${row.agent}.`)) return;
+    if (!confirm(`Send ONE test copy of ${row.agent}'s email to the approved inbox only? It is labelled TEST and its attached report has registered buyers' names and contact details anonymised. Nothing goes to ${row.agent}.`)) return;
     setBusy(`test-${row.uid}`); setMessage(null);
     const res = await authFetch('/api/admin/agent-reengagement/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ batchId: batch.batchId, uid: row.uid, requestId: newRequestId() }) });
     const out = await res.json().catch(() => ({}));
