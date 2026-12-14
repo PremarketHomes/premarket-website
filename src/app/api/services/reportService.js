@@ -122,7 +122,10 @@ export async function buildReport(propertyId) {
     maxBudget: r.maxBudget,
   }));
 
-  const { seriousMedian, passiveMedian, combinedMedian, weekly } = separated.summary;
+  // priceCount: genuine buyer price opinions only (opinionPrivacy.separateOpinions): excluded opinions never count, a
+  // registration without a price is not one, and an older record holding both a price and a registration counts
+  // once. It is the same set the combined median is taken from.
+  const { seriousMedian, passiveMedian, combinedMedian, weekly, priceCount } = separated.summary;
 
   // Buyer breakdown
   const fhbCount = allOpinions.filter(o => o.isFirstHomeBuyer).length;
@@ -146,6 +149,7 @@ export async function buildReport(propertyId) {
     property,
     seriousCount: serious.length,
     passiveCount: passive.length,
+    priceOpinionCount: priceCount,
     seriousMedian,
     passiveMedian,
     combinedMedian,
@@ -217,9 +221,10 @@ export async function generateReportPDF(report) {
     doc.moveDown(0.5);
 
     const views = report.property.stats?.views || 0;
-    const totalBuyers = report.seriousCount + report.passiveCount;
+    // Price opinions only: registrations are counted under Serious Buyers, never as price opinions.
+    const priceOpinionCount = report.priceOpinionCount;
     doc.fontSize(10).fillColor(grey);
-    doc.text(`Total Views: ${views}          Price Opinions: ${totalBuyers}          Serious Buyers: ${report.seriousCount}          Likes: ${report.likesCount}`);
+    doc.text(`Total Views: ${views}          Price Opinions: ${priceOpinionCount}          Serious Buyers: ${report.seriousCount}          Likes: ${report.likesCount}`);
     if (report.exclusionNotice) {
       doc.moveDown(0.4);
       doc.fontSize(10).fillColor('#9A3412').text(`Note: ${report.exclusionNotice}`, { width: pageWidth });
@@ -285,7 +290,7 @@ export async function generateReportPDF(report) {
     doc.rect(col1, r3 - 4, pageWidth, rowH).fillColor('#F8FAFC').fill();
     doc.fontSize(10).fillColor(dark).font('Helvetica-Bold');
     doc.text('Combined', col1 + 8, r3 + 4);
-    doc.text(String(totalBuyers), col2, r3 + 4);
+    doc.text(String(priceOpinionCount), col2, r3 + 4);
     doc.text(fmtMoney(report.combinedMedian), col3, r3 + 4);
     doc.font('Helvetica');
 
@@ -462,7 +467,7 @@ export async function gatherReport(email, propertyId, name) {
   const address = report.property.address || '';
   const greeting = name || report.property.clientName || 'there';
   const views = report.property.stats?.views || 0;
-  const totalBuyers = report.seriousCount + report.passiveCount;
+  const priceOpinionCount = report.priceOpinionCount; // price opinions only, as in the PDF
   const listingNum = parseFloat(String(report.property.price || '0').replace(/[^0-9.]/g, '')) || 0;
 
   // Build price distribution HTML
@@ -537,7 +542,7 @@ export async function gatherReport(email, propertyId, name) {
             <div style="font-size:11px; color:#64748B; margin-top:2px;">Views</div>
           </td>
           <td style="padding:12px; text-align:center; background:#F8FAFC; border:1px solid #E2E8F0; border-left:none;">
-            <div style="font-size:22px; font-weight:bold; color:#1E293B;">${totalBuyers}</div>
+            <div style="font-size:22px; font-weight:bold; color:#1E293B;">${priceOpinionCount}</div>
             <div style="font-size:11px; color:#64748B; margin-top:2px;">Opinions</div>
           </td>
           <td style="padding:12px; text-align:center; background:#F8FAFC; border:1px solid #E2E8F0; border-left:none;">

@@ -390,8 +390,9 @@ export async function buildForRecipient(row, { recipientEmail, ctaUrl, unsubscri
     active: !INACTIVE.has(status),
     registeredMatchesReport: figures.registered === report.seriousCount,
     medianMatchesReport: figures.medianOpinion === null || figures.medianOpinion === report.combinedMedian,
+    priceOpinionsMatchReport: figures.priceOpinions === report.priceOpinionCount, // the PDF's "Price Opinions"
+    reportPriceOpinions: report.priceOpinionCount,
     dashboardPriceOpinions: sep.summary.opinions, // the campaign dashboard's "Price Opinions" (utils/opinionRecords.countsAsOpinion)
-    reportPriceOpinionsLabel: report.seriousCount + report.passiveCount, // the PDF's "Price Opinions": also counts registrations without a price
   };
   const pdf = await generateReportPDF(test ? anonymiseReportForTest(report) : report);
   const images = httpsImages(property.imageUrls);
@@ -588,7 +589,7 @@ export async function sendToAgent({ batchId, uid, adminUid, confirm, listHash: r
     const built = await buildForRecipient(row, { recipientEmail: email, ctaUrl: trackedCreateUrl(id), unsubscribeUrl: unsub, now, db });
     if (!built.checks.propertyMatches || !built.checks.sellingAgentMatches) return await skip('campaign-no-longer-theirs');
     if (!built.checks.active) return await skip('campaign-sold-or-archived');
-    if (!built.checks.registeredMatchesReport || !built.checks.medianMatchesReport) return await skip('figures-do-not-match-report');
+    if (!built.checks.registeredMatchesReport || !built.checks.medianMatchesReport || !built.checks.priceOpinionsMatchReport) return await skip('figures-do-not-match-report');
 
     const res = await send({
       to: email, subject: built.email.subject, html: built.email.html, text: built.email.text,
