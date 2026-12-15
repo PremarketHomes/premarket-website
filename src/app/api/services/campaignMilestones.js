@@ -49,7 +49,10 @@ export const LOG_TYPE = 'campaign_milestone';
 export const CONFIG_PATH = ['adminConfig', 'campaignMilestones'];
 export const RUN_LOCK_MS = 110e3; // longer than the cron's maxDuration (90 s): a run can never overlap the next
 export const OVERLAP_MS = 5 * 60e3; // each run re-reads 5 minutes before the last one finished
-export const MAX_CAMPAIGNS_PER_RUN = 40; // the rest carry over to the next run (15 minutes later)
+// A time budget, not a count: every candidate is processed unless the run is close to its 90 s limit, and then the rest
+// carry over to the next run (a count cap could make the next run repeat the same first campaigns when many share a
+// timestamp, never reaching the others).
+export const RUN_BUDGET_MS = 60e3;
 export const TEST_COOLDOWN_MS = 15e3;
 const TERMINAL = new Set(['sent', 'skipped', 'needs-review']);
 
@@ -283,6 +286,7 @@ export async function runMilestones({ db = adminDb, now = new Date(), send = sen
   if (!config.enabled) return { status: 'disabled' };
   const lock = await acquireRunLock(db, now);
   if (!lock.ok) return { status: lock.reason };
+  const started = Date.now();
   const summary = { status: 'ok', startedAt: now.toISOString(), candidates: 0, processed: 0, sent: 0, skipped: 0, failed: 0, errors: 0, carriedOver: 0 };
   let cursor = null;
   try {
@@ -306,7 +310,7 @@ export async function runMilestones({ db = adminDb, now = new Date(), send = sen
     let resumeAt = null;
     for (let i = 0; i < queue.length; i++) {
       const [propertyId, t] = queue[i];
-      if (i >= MAX_CAMPAIGNS_PER_RUN) { summary.carriedOver = queue.length - i; if (resumeAt === null && Number.isFinite(t)) resumeAt = t; break; }
+      if (Date.now() - started > RUN_BUDGET_MS) { summary.carriedOver = queue.length - i; if (Number.isFinite(t) && (resumeAt === null || t < resumeAt)) resumeAt = t; break; }
       try {
         const r = await processCampaign(propertyId, { db, enabledFrom: lock.enabledFrom, holds, send, auth, probe });
         summary.processed++;

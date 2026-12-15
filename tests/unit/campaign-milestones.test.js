@@ -281,6 +281,21 @@ describe('who is emailed: the authorised, active selling agent only', () => {
   });
 });
 
+describe('busy periods', () => {
+  it('many campaigns with new opinions in the same check are all processed, none left behind', async () => {
+    for (let i = 0; i < 60; i++) {
+      fakeDb._store.set(`properties/busy${i}`, { userId: 'jo', formattedAddress: `${100 + i} Busy Street, Robina QLD 4226, Australia`, visibility: true, createdAt: BEFORE });
+    }
+    await switchOn();
+    for (let i = 0; i < 60; i++) opinions(`busy${i}`, 3, at(5)); // all at the same moment
+    const r = await run(15);
+    expect(r).toMatchObject({ candidates: 60, processed: 60, sent: 60, carriedOver: 0 });
+    await run(30);
+    expect(new Set(sendEmail.mock.calls.map(([m]) => m.idempotencyKey)).size).toBe(60);
+    expect(sendEmail).toHaveBeenCalledTimes(60);
+  });
+});
+
 describe('failures never spread', () => {
   it('one campaign that cannot be read does not stop the others, and is picked up again next run', async () => {
     await switchOn();
