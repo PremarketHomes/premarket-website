@@ -324,26 +324,28 @@ describe('the emails', () => {
     const e = build(3);
     expect(e.subject).toBe("You're off to a great start! | 7 Example Street, Robina");
     const page = unesc(e.html.replace(/<[^>]+>/g, ''));
-    for (const s of ['Hi Jo,', "You've already received 3 buyer price opinions for 7 Example Street, Robina.",
+    for (const s of ['Hi Jo,', 'Your Premarket campaign for 7 Example Street, Robina has reached 3 buyer price opinions!',
       "That's a great starting point for a meaningful conversation with your vendor, backed by genuine buyer feedback.",
       'Keep sharing your campaign to build on these early insights and strengthen your next vendor conversation.', 'View your Premarket report', 'Luke & Phil', 'Premarket Homes']) {
       expect(page).toContain(s);
       expect(e.text).toContain(s);
     }
-    expect(e.html).toMatch(/>3<\/div>\s*<div[^>]*>Buyer price opinions<\/div>/);
+    expect(e.html).toMatch(/>3<\/div>\s*<div[^>]*>Buyer price opinions reached<\/div>/);
+    expect(e.text).not.toMatch(/received 3|already received/); // milestone wording: still true if more opinions arrive first
     expect(e.text).not.toContain('Keep up the great work!');
   });
 
   it('10: Luke’s subject and copy, word for word, with one large 10', () => {
     const e = build(10);
     expect(e.subject).toBe('10 buyer opinions! Your database is doing the work.');
-    for (const s of ['Your Premarket campaign for 7 Example Street, Robina has now received 10 buyer price opinions!',
+    for (const s of ['Your Premarket campaign for 7 Example Street, Robina has reached 10 buyer price opinions!',
       'Your buyer database is doing the work for you, providing valuable market feedback to support your pricing conversations.',
       'Now is a great opportunity to sit down with your vendor, share your Premarket report and discuss what the market is telling you.',
       'View your Premarket report: https://premarket.homes/dashboard/property/pJo', 'Keep up the great work!', 'Luke & Phil\nPremarket Homes']) expect(e.text).toContain(s);
     const page = unesc(e.html.replace(/<[^>]+>/g, ''));
-    for (const s of ['Hi Jo,', 'has now received 10 buyer price opinions!', 'Your buyer database is doing the work for you', 'Keep up the great work!']) expect(page).toContain(s);
-    expect(e.html).toMatch(/>10<\/div>\s*<div[^>]*>Buyer price opinions<\/div>/);
+    for (const s of ['Hi Jo,', 'has reached 10 buyer price opinions!', 'Your buyer database is doing the work for you', 'Keep up the great work!']) expect(page).toContain(s);
+    expect(e.html).toMatch(/>10<\/div>\s*<div[^>]*>Buyer price opinions reached<\/div>/);
+    expect(e.text).not.toMatch(/now received|received 10/);
   });
 
   it('one button to the report (with an Outlook version), a hero, and nothing about buyers or any other figure', () => {

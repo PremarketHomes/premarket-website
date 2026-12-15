@@ -16,12 +16,14 @@ export const MILESTONES = Object.freeze([3, 10]);
 export const CTA_TEXT = 'View your Premarket report';
 const REASON = "You're receiving this because you're the selling agent for a Premarket campaign. Reply to this email to reach the Premarket team. Unsubscribing from Premarket updates won't stop emails about your campaigns.";
 
-// Luke's copy, word for word. `lead` is the first line (it names the address); `body` follows the milestone panel.
+// Luke's copy, word for word, except the first line, which says the campaign "has reached" the milestone (Luke,
+// 15 Dec 2026): still true when more opinions arrive before the email goes out. `lead` is that first line (it names
+// the address); `body` follows the milestone panel.
 const COPY = {
   3: {
     subject: (address) => `You're off to a great start! | ${address}`,
-    previewText: (address) => `3 buyer price opinions for ${address}.`,
-    lead: (addressHtml) => `You've already received 3 buyer price opinions for ${addressHtml}.`,
+    previewText: (address) => `${address} has reached 3 buyer price opinions.`,
+    lead: (addressHtml) => `Your Premarket campaign for ${addressHtml} has reached 3 buyer price opinions!`,
     body: [
       "That's a great starting point for a meaningful conversation with your vendor, backed by genuine buyer feedback.",
       'Keep sharing your campaign to build on these early insights and strengthen your next vendor conversation.',
@@ -30,8 +32,8 @@ const COPY = {
   },
   10: {
     subject: () => '10 buyer opinions! Your database is doing the work.',
-    previewText: (address) => `${address} has now received 10 buyer price opinions.`,
-    lead: (addressHtml) => `Your Premarket campaign for ${addressHtml} has now received 10 buyer price opinions!`,
+    previewText: (address) => `${address} has reached 10 buyer price opinions.`,
+    lead: (addressHtml) => `Your Premarket campaign for ${addressHtml} has reached 10 buyer price opinions!`,
     body: [
       'Your buyer database is doing the work for you, providing valuable market feedback to support your pricing conversations.',
       'Now is a great opportunity to sit down with your vendor, share your Premarket report and discuss what the market is telling you.',
@@ -44,7 +46,7 @@ function milestonePanel(n) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 26px 0;">
   <tr><td bgcolor="${PANEL}" align="center" style="background-color:${PANEL}; border-radius:18px; padding:26px 16px 24px 16px; text-align:center;">
     <div style="font-family:${FONT}; font-size:76px; line-height:80px; font-weight:800; letter-spacing:-2px; color:#ffffff;">${n}</div>
-    <div style="margin-top:8px; font-family:${FONT}; font-size:13px; line-height:18px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:${TILE_LABEL};">Buyer price opinions</div>
+    <div style="margin-top:8px; font-family:${FONT}; font-size:13px; line-height:18px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:${TILE_LABEL};">Buyer price opinions reached</div>
   </td></tr>
 </table>`;
 }
