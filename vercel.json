@@ -12,6 +12,7 @@
     { "path": "/api/cron/compute-contacts", "schedule": "0 1 * * *" },
     { "path": "/api/cron/sync-xero-invoices", "schedule": "0 7 * * *" },
     { "path": "/api/newsletter/send", "schedule": "0 23 * * 5" },
-    { "path": "/api/cron/hph-weekly-report", "schedule": "0,15,30,45 22 * * 3" }
+    { "path": "/api/cron/hph-weekly-report", "schedule": "0,15,30,45 22 * * 3" },
+    { "path": "/api/cron/campaign-milestones", "schedule": "*/15 * * * *" }
   ]
 }

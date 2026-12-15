@@ -411,7 +411,7 @@ export async function buildForRecipient(row, { recipientEmail, ctaUrl, unsubscri
 }
 
 // The marketing-only unsubscribe, in the email's own header as well (mail apps show it as an Unsubscribe button).
-const listUnsubscribe = (url) => ({
+export const listUnsubscribe = (url) => ({
   'List-Unsubscribe': `<${url}>, <mailto:${REPLY_TO}?subject=Unsubscribe>`,
   'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
 });

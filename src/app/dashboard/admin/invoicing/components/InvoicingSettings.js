@@ -7,6 +7,7 @@ import XeroReadinessPanel from './XeroReadinessPanel';
 import FounderNotificationsPanel from './FounderNotificationsPanel';
 import HphWeeklyReportPanel from './HphWeeklyReportPanel';
 import AgentReengagementPanel from './AgentReengagementPanel';
+import CampaignMilestonesPanel from './CampaignMilestonesPanel';
 
 // Firestore can hand this back as a real Timestamp, a serialized
 // {_seconds}, or a plain Date — same multi-shape handling used
@@ -358,6 +359,9 @@ export default function InvoicingSettings({ user, xeroConnected, xeroError, onXe
 
       {/* One-off top agent report email (super-admin only) */}
       <AgentReengagementPanel />
+
+      {/* Automatic campaign milestone emails, 3 and 10 opinions (super-admin only) */}
+      <CampaignMilestonesPanel />
 
       {/* Daily Market Report Recipients */}
       <div className="bg-white rounded-xl border border-slate-200 p-6">

@@ -21,12 +21,14 @@ export const SUBJECT_PREFIX = "Here's your Premarket report for ";
 export const CTA_TEXT = 'Launch your next Premarket campaign';
 export const EARLY_INDICATION_BELOW = 10; // price opinions: below this a median is "an early indication"
 const REASON = "You're receiving this because you've run a Premarket campaign with Harcourts Property Hub. Reply to this email to reach the Premarket team. Unsubscribing from Premarket updates won't stop emails about your campaigns.";
-const FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
-const PANEL = '#0f172a';
+// FONT, PANEL, TILE_LABEL, CONTENT_WIDTH, hero, button and para are shared with the campaign milestone emails
+// (campaignMilestoneEmail.js), so both look the same.
+export const FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+export const PANEL = '#0f172a';
 const TILE = '#1e293b';
-const TILE_LABEL = '#fdba74';
+export const TILE_LABEL = '#fdba74';
 const TILE_NOTE = '#94a3b8';
-const CONTENT_WIDTH = 502; // the card's inner width at 600px (wrapEmail: 600 - 2 x 1 border - 2 x 48 padding)
+export const CONTENT_WIDTH = 502; // the card's inner width at 600px (wrapEmail: 600 - 2 x 1 border - 2 x 48 padding)
 const TILE_MAX = 240; // two tiles side by side inside the panel's 10px padding (482px), with 2px to spare
 const TILE_HEIGHT = 104; // inner height (plus padding): tiles in a row line up whether or not a label wraps or has a note
 
@@ -102,7 +104,7 @@ ${body}
 </table>`;
 }
 
-function hero(h, address) {
+export function hero(h, address) {
   if (!h?.src) return '';
   const height = h.kind === 'hero' && h.width && h.height ? ` height="${Math.round((CONTENT_WIDTH * h.height) / h.width)}"` : '';
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 0 0;">
@@ -114,7 +116,7 @@ function hero(h, address) {
 
 // The standard orange button (emailTemplates.ctaButton's look), full width so it fits a phone: the shared one keeps a
 // 296px minimum that is wider than a phone's card. Outlook (Word) draws it from VML.
-function button(text, href) {
+export function button(text, href) {
   return `<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:26px 0 26px 0;">
   <tr><td align="center" bgcolor="${COLORS.brand}" style="background-color:${COLORS.brand}; border-radius:12px;">
     <!--[if mso]>
@@ -130,7 +132,7 @@ function button(text, href) {
 </table>`;
 }
 
-const para = (html, extra = '') => `<p class="t-body" style="margin:0 0 16px 0; font-family:${FONT}; font-size:16px; line-height:26px; color:${COLORS.body};${extra}">${html}</p>`;
+export const para = (html, extra = '') => `<p class="t-body" style="margin:0 0 16px 0; font-family:${FONT}; font-size:16px; line-height:26px; color:${COLORS.body};${extra}">${html}</p>`;
 
 /**
  * @param {object} o
