@@ -20,7 +20,9 @@ describe('create campaign (agent, BSO, office admin; own, managed and promo path
     expect(add).toContain('Please confirm which address is correct.');
   });
   it('sends the structured parts on all three creation paths (client, managed, promo)', () => {
-    expect((add.match(/\.\.\.addressPayload\(addressInfo\)/g) || []).length).toBe(3);
+    // checked against the campaign's explicitly chosen country (Australia unless New Zealand was chosen)
+    expect((add.match(/\.\.\.addressPayload\(addressInfo, country\)/g) || []).length).toBe(3);
+    expect((add.match(/\.\.\.campaignCountryFields\(country\)/g) || []).length).toBe(3);
   });
   it('imported listings keep their unit before the street number', () => {
     expect((add.match(/importedStreet\(listing\)/g) || []).length).toBe(2);
@@ -29,7 +31,9 @@ describe('create campaign (agent, BSO, office admin; own, managed and promo path
 
 describe('edit campaign (owner, managing BSO, office admin, team manager)', () => {
   it('uses AddressField with the saved address as the coordinates baseline', () => {
-    expect(edit).toContain('<AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="edit-address" original={originalAddress} />');
+    // plus the campaign's own stored country (Australia when absent)
+    expect(edit).toContain('<AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="edit-address" original={originalAddress} country={country} key={country} />');
+    expect(edit).toContain('setCountry(countryOf(p));');
     expect(edit).not.toContain('Please select a valid address from suggestions.');
   });
   it('a changed address goes through /api/properties/{id}/address first, on both save paths', () => {

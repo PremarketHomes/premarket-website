@@ -111,7 +111,8 @@ function insertSorted(list, value) {
 export function publicAddress(property) {
   const suburbOnly = property?.showSuburbOnly === true;
   // Address strings come in several shapes ("…, Jacobs Well QLD 4208, Australia", "…, Pimpama QLD, Australia, 4209").
-  const segments = (s) => String(s || '').split(',').map((x) => x.replace(/\bAustralia\b/gi, '').trim()).filter(Boolean);
+  // New Zealand: the ", New Zealand" part is dropped the same way ("…, Ponsonby, Auckland 1011, New Zealand").
+  const segments = (s) => String(s || '').split(',').map((x) => x.replace(/\bAustralia\b/gi, '').trim()).filter((x) => x && !/^new zealand$/i.test(x));
   if (suburbOnly || !property?.formattedAddress) return { street: segments(property?.address).join(', ') || 'This property', suburb: '' };
   const [street, ...rest] = segments(property.formattedAddress);
   const suburb = rest.reduce((acc, seg) => {

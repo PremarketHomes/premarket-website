@@ -28,6 +28,8 @@ const PLAIN_FIELDS = [
   'userId', 'agentId', 'agentName', 'agentAvatar',
   // Page behaviour: search-engine indexing (noindex for private / archived / hidden) and the suburb-only display.
   'visibility', 'archived', 'hidden', 'showSuburbOnly',
+  // New Zealand campaigns only (money shown in NZD); absent on Australian campaigns.
+  'country', 'currency',
 ];
 
 // The first comma part of a full address when it is a street line ("12 Smith St", "4/21 Main Rd"), else ''.
@@ -48,7 +50,7 @@ export function suburbLine(p = {}) {
   if (locSuburb && !looksLikeStreet(locSuburb)) return locSuburb;
   const fa = str(p.formattedAddress);
   if (fa.includes(',')) {
-    const tail = fa.split(',').slice(1).map((s) => s.trim()).filter((s) => s && !/^australia$/i.test(s)).join(', ');
+    const tail = fa.split(',').slice(1).map((s) => s.trim()).filter((s) => s && !/^(australia|new zealand)$/i.test(s)).join(', ');
     if (tail && !looksLikeStreet(tail)) return tail;
   }
   return null;
