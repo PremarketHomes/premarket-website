@@ -148,7 +148,11 @@ function AddPropertyInner() {
 
   // The property's country: Australia unless New Zealand is chosen explicitly (the control above the address, or a
   // ?country=NZ link). Only a New Zealand campaign stores it (country + currency); Australian campaigns are unchanged.
-  const [country, setCountry] = useState(() => normalizeCountry(searchParams.get('country')));
+  // New Zealand is offered only where it is switched on (NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED, off in production until
+  // approved), or for a sponsored event campaign, whose country is fixed by the agent's participation (?country=NZ).
+  const eventLink = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && searchParams.get('event') === 'yourday-2027';
+  const nzSwitchable = process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED === '1' && !eventLink;
+  const [country, setCountry] = useState(() => (nzSwitchable || eventLink ? normalizeCountry(searchParams.get('country')) : 'AU'));
 
   // Property fields
   const [formattedAddress, setFormattedAddress] = useState('');
@@ -267,7 +271,7 @@ function AddPropertyInner() {
   // Your Day sponsored campaign (only where events are switched on: never in production until approved). Reached from
   // the agent's Your Day workspace (?event=yourday-2027&allocation=…). The server creates the campaign together with its
   // excluded billing record and its event attribution in one transaction; the agent pays nothing.
-  const eventMode = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && searchParams.get('event') === 'yourday-2027';
+  const eventMode = eventLink;
   const eventAllocationId = eventMode ? (searchParams.get('allocation') || null) : null;
   const eventRequestId = useRef(null);
   // Hosted staging has no photo upload key: a staging-only button uses the site's own stock images instead.
@@ -1079,6 +1083,12 @@ function AddPropertyInner() {
                 <p className="text-[15px] text-stone-500 mb-8">Start typing and select from the suggestions, or enter it manually.</p>
 
                 {/* The property's country: Australia unless New Zealand is chosen here (or by a ?country=NZ link). */}
+                {eventMode && (
+                  <p className="mb-3 text-right text-xs text-stone-500" data-testid="property-country-fixed">
+                    Sponsored Your Day campaign · {country === 'NZ' ? 'New Zealand' : 'Australian'} property
+                  </p>
+                )}
+                {nzSwitchable && (
                 <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-xs text-stone-500" role="group" aria-label="Property country" data-testid="property-country">
                   <span>Property in New Zealand?</span>
                   <span className="inline-flex rounded-md border border-stone-300 overflow-hidden">
@@ -1090,6 +1100,7 @@ function AddPropertyInner() {
                     ))}
                   </span>
                 </div>
+                )}
 
                 {/* Google suggestions assist; manual entry, unit numbers and conflict checks: components/AddressField.js */}
                 <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="add-address" country={country} key={country} />

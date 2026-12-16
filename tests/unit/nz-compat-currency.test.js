@@ -80,9 +80,16 @@ describe('wiring', () => {
   });
   it('the create page: Australia by default, ?country=NZ preselects New Zealand, and changing it starts the address again', () => {
     const src = read('src/app/dashboard/add/page.js');
-    expect(src).toContain("const [country, setCountry] = useState(() => normalizeCountry(searchParams.get('country')));");
+    expect(src).toContain("const [country, setCountry] = useState(() => (nzSwitchable || eventLink ? normalizeCountry(searchParams.get('country')) : 'AU'));");
     expect(src).toContain('Property in New Zealand?');
     expect(src).toContain('handleAddressChange({ valid: false });');
     expect(src).toContain('<AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="add-address" country={country} key={country} />');
+  });
+  it('New Zealand is offered only where switched on (off in production), or fixed by a sponsored event link', () => {
+    const src = read('src/app/dashboard/add/page.js');
+    expect(src).toContain("const nzSwitchable = process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED === '1' && !eventLink;");
+    expect(src).toContain("const eventLink = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && searchParams.get('event') === 'yourday-2027';");
+    expect(src).toMatch(/\{nzSwitchable && \(\s*<div[^>]*data-testid="property-country"/);
+    expect(src).toContain('data-testid="property-country-fixed"');
   });
 });
