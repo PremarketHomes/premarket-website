@@ -140,7 +140,9 @@ service cloud.firestore {
     //   team managers work through the server, which checks their role.
     //   A list query must be constrained to the caller's own campaigns
     //   (where userId == uid) unless the caller is a superAdmin.
-    // Write: authenticated owner only (userId field must match).
+    // Write: authenticated owner only (userId field must match). userId and
+    //   createdAt are fixed after create, and server-owned fields
+    //   (propertyServerOwnedKeys) are never client-written.
     // ═══════════════════════════════════════════════════════════
     // Listings that were deleted while buyer offers still referenced them
     // (census 2026-11-11). Whoever re-created one of these ids would become
@@ -159,16 +161,70 @@ service cloud.firestore {
       ];
     }
 
+    // Campaign fields that only the server (Admin SDK, which bypasses these
+    // rules) may write. The owner's own browser could previously set or change
+    // any of them (docs/security-fix-property-fields.md):
+    //   stats                       view counters (/api/property-visit); also
+    //                               checked on create below
+    //   managedByUid, managedCreation, createdByUid, createdByRole,
+    //   termsAcceptedBy             managed-campaign authority and attribution
+    //                               (managedByUid grants a BSO report access)
+    //   testCampaign, testCampaignBy, testCampaignApprovedBy
+    //                               test-campaign marker (skips founder
+    //                               notifications)
+    //   ownership                   reassignment record (seq de-duplicates the
+    //                               reassignment email)
+    //   campaignLinkSeq, campaignLinkResentAtMs
+    //                               campaign-link resend de-duplication and
+    //                               cooldown
+    //   chargeId, chargeStatus, charged, promoCode, promoRedemptionId,
+    //   billingEntityKey, eventId, sponsored, sponsorship, sponsorshipValue
+    //                               billing / promotion / event-sponsorship
+    //                               names the server uses elsewhere. Not
+    //                               stored on campaigns today; reserved so
+    //                               they can never be client-written if they
+    //                               ever are.
+    // A denylist, not an allowlist: the web app writes ~50 different fields
+    // here and an unknown mobile-app build may write more, so an allowlist
+    // could break a live flow. Rules cannot match a prefix, so any NEW
+    // server-owned field must be added to this list (or kept off the
+    // campaign document).
+    function propertyServerOwnedKeys() {
+      return [
+        'managedByUid', 'managedCreation', 'createdByUid', 'createdByRole', 'termsAcceptedBy',
+        'testCampaign', 'testCampaignBy', 'testCampaignApprovedBy',
+        'ownership', 'campaignLinkSeq', 'campaignLinkResentAtMs',
+        'chargeId', 'chargeStatus', 'charged', 'promoCode', 'promoRedemptionId', 'billingEntityKey',
+        'eventId', 'sponsored', 'sponsorship', 'sponsorshipValue'
+      ];
+    }
+
     match /properties/{propertyId} {
       allow read: if isAuth()
         && (resource.data.userId == request.auth.uid || isSuperAdmin());
 
+      // createdAt must be the server's clock (serverTimestamp()): billing
+      // charges a campaign only if it was created on or after billing
+      // activation (billingService.isPropertyBillable), so a back-dated or
+      // missing createdAt made a campaign free. The one client writer (the
+      // Add Campaign wizard) starts its views counter at { views: 0 }; any
+      // other stats value is refused.
       allow create: if isAuth()
         && request.resource.data.userId == request.auth.uid
-        && !isRetiredPropertyId(propertyId);
+        && request.resource.data.createdAt == request.time
+        && !isRetiredPropertyId(propertyId)
+        && !request.resource.data.keys().hasAny(propertyServerOwnedKeys())
+        && (!('stats' in request.resource.data) || request.resource.data.stats == {'views': 0});
 
+      // The owner edits their campaign, but never its owner (userId — only
+      // /api/admin/reassign-properties moves a campaign), its createdAt
+      // (billing) or a server-owned field.
       allow update: if isAuth()
-        && resource.data.userId == request.auth.uid;
+        && resource.data.userId == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['userId', 'createdAt', 'stats'])
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(propertyServerOwnedKeys());
 
       allow delete: if isAuth()
         && resource.data.userId == request.auth.uid;
