@@ -74,8 +74,9 @@ describe('identity', () => {
 describe('every report surface uses it', () => {
   const read = (p) => readFileSync(p, 'utf8');
   it('report page, report API (all levels), emailed report/PDF and leadership report', () => {
-    expect(read('src/app/api/services/propertyAccessService.js')).toMatch(/separateOpinions\(offers\.docs[\s\S]*\{ buyers \}\)/);
-    expect(read('src/app/api/services/propertyAccessService.js')).toContain('separateOpinions(offers.docs.map((d) => d.data()), { withIdentity: false })');
+    // (plus the campaign's country, for the calendar its report days are counted in)
+    expect(read('src/app/api/services/propertyAccessService.js')).toMatch(/separateOpinions\(offers\.docs[\s\S]*\{ buyers, country: property\.country \}\)/);
+    expect(read('src/app/api/services/propertyAccessService.js')).toContain('separateOpinions(offers.docs.map((d) => d.data()), { withIdentity: false, country: property.country })');
     expect(read('src/app/api/services/reportService.js')).toContain('separateOpinions(offersSnap.docs');
     expect(read('src/app/api/services/leadershipService.js')).toContain("separateOpinions(opinionDocs, { withIdentity: false }).priceOpinions");
     const pdf = read('src/app/api/services/reportService.js');

@@ -65,7 +65,8 @@ import {
   Sparkles,
   Download,
 } from 'lucide-react';
-import { formatPrice, formatDate } from '../../../utils/formatters';
+import { formatPrice, formatDate, formatReportDay } from '../../../utils/formatters';
+import { reportDayDate, reportDayLabelZone } from '../../../utils/campaignCountry';
 import { ReportSkeleton } from '../../components/PageSkeletons';
 import { exclusionNotice } from '../../../utils/opinionExclusion';
 import { useCampaignLink, campaignLink, displayLink } from '../../../utils/useShortLinks';
@@ -323,14 +324,16 @@ function BuyerBreakdown({ summary }) {
 // --- Price Timeline ---
 // Weekly medians only (weeks with at least 3 price opinions, decided on the server): a single dated price could be
 // matched to the day a buyer registered, so individual prices are never plotted.
-function PriceTimeline({ weekly }) {
+// `country`: the campaign's country; its weeks are counted in its own calendar (Brisbane for Australia, as before).
+function PriceTimeline({ weekly, country }) {
   const points = useMemo(() => {
     return (weekly || [])
       .filter(w => w.weekOf && w.median > 0)
-      .map(w => ({ date: new Date(`${w.weekOf}T00:00:00+10:00`), price: w.median }))
+      .map(w => ({ date: reportDayDate(w.weekOf, country), price: w.median }))
       .filter(p => !isNaN(p.date.getTime()))
       .sort((a, b) => a.date - b.date);
-  }, [weekly]);
+  }, [weekly, country]);
+  const labelZone = reportDayLabelZone(country);
 
   if (points.length < 2) return null;
 
@@ -367,7 +370,7 @@ function PriceTimeline({ weekly }) {
   // X-axis date labels (first, middle, last)
   const xLabels = [points[0], points[Math.floor(points.length / 2)], points[points.length - 1]].map(p => ({
     x: toX(p.date.getTime()),
-    label: p.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }),
+    label: p.date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', ...(labelZone ? { timeZone: labelZone } : {}) }),
   }));
 
   return (
@@ -471,7 +474,7 @@ function fmtBudget(val) {
 // --- Opinions Table ---
 // Two lists that share nothing (built on the server, opinionPrivacy.js): registered buyers WITHOUT their price, and
 // every price opinion WITHOUT any buyer, date or badge. A buyer's identity is never shown with their price opinion.
-function OpinionsTable({ registrations = [], priceOpinions = [], highlightId }) {
+function OpinionsTable({ registrations = [], priceOpinions = [], highlightId, country }) {
   const [showAnonymous, setShowAnonymous] = useState(false);
   const [anonSortField, setAnonSortField] = useState('offerAmount');
   const [anonSortDir, setAnonSortDir] = useState('desc');
@@ -598,7 +601,7 @@ function OpinionsTable({ registrations = [], priceOpinions = [], highlightId }) 
                     )}
                   </div>
                   {op.registeredOn && (
-                    <div className="text-right shrink-0 text-xs text-slate-400">Registered {formatDate(`${op.registeredOn}T00:00:00+10:00`)}</div>
+                    <div className="text-right shrink-0 text-xs text-slate-400">Registered {formatReportDay(op.registeredOn, country)}</div>
                   )}
                 </div>
 
@@ -1443,10 +1446,10 @@ export default function PropertyReportPage() {
         </div>
 
         {/* Price Timeline */}
-        <PriceTimeline weekly={summary.weekly} />
+        <PriceTimeline weekly={summary.weekly} country={property?.country} />
 
         {/* Opinions Table */}
-        <OpinionsTable registrations={registrations} priceOpinions={priceOpinions} highlightId={registrationId} />
+        <OpinionsTable registrations={registrations} priceOpinions={priceOpinions} highlightId={registrationId} country={property?.country} />
 
         {/* Sold Status Action — internal agent/admin control, never shown on the public property page; hidden for read-only office admins */}
         {!readOnly && (

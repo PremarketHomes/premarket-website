@@ -1,6 +1,7 @@
 /**
  * Shared formatting utilities for dates, prices, and Firestore timestamps.
  */
+import { isNewZealand, labelCurrency, reportDayDate, reportDayLabelZone } from './campaignCountry';
 
 /** Convert any Firestore timestamp format to a JS Date */
 export function toDate(ts) {
@@ -20,6 +21,17 @@ export function formatDate(ts) {
   const d = toDate(ts);
   if (!d) return '--';
   return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * A report day ('YYYY-MM-DD': a calendar day in the campaign's own time zone, from the server) as "29 Mar 2026".
+ * Australia (country absent / 'AU'): exactly as before. New Zealand: that same calendar day in any viewer's time zone.
+ */
+export function formatReportDay(day, country) {
+  if (!day) return '--';
+  if (!isNewZealand(country)) return formatDate(`${day}T00:00:00+10:00`);
+  const d = reportDayDate(day, country);
+  return Number.isNaN(d.getTime()) ? '--' : d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: reportDayLabelZone(country) });
 }
 
 /** Format a date as "29 Mar 2026, 02:30 PM" */
@@ -89,10 +101,13 @@ export function formatPriceShort(price) {
   return '$' + num.toLocaleString('en-AU', { maximumFractionDigits: 0 });
 }
 
-/** Format as AUD currency: "$1,250,000" using Intl */
-export function formatCurrency(amount) {
+/**
+ * Format as AUD currency: "$1,250,000" using Intl. `currency` 'NZD' (a New Zealand campaign, see
+ * utils/campaignCountry.currencyForCountry): the same format with the currency named, "NZ$1,250,000".
+ */
+export function formatCurrency(amount, currency = 'AUD') {
   if (amount == null) return '--';
-  return new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+  return labelCurrency(new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount), currency);
 }
 
 /** Get the first image URL from a property object, handling all field variants */

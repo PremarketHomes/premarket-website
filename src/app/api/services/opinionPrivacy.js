@@ -17,6 +17,7 @@
 import { resolveBuyerIdentity, profileForRegistration } from '../../utils/registrationIdentity';
 import { isExcludedOpinion, exclusionSummary } from '../../utils/opinionExclusion';
 import { countsAsOpinion } from '../../utils/opinionRecords';
+import { timeZoneForCountry } from '../../utils/campaignCountry';
 
 export const MIN_GROUP = 3;
 
@@ -47,6 +48,31 @@ const brisbaneWeek = (t) => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow)).toISOString().slice(0, 10);
 };
 
+// Report days in the campaign's own time zone (utils/campaignCountry.timeZoneForCountry). Australia (Brisbane) uses
+// the fixed UTC+10 functions above, exactly as before; any other zone (New Zealand: Pacific/Auckland, with daylight
+// saving) asks Intl for the local calendar day.
+const BRISBANE = 'Australia/Brisbane';
+const zonedDay = (ms, timeZone) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+};
+/** The calendar day of `t` as 'YYYY-MM-DD' in `timeZone` (default Brisbane: brisbaneDay). */
+export const reportDay = (t, { timeZone = BRISBANE } = {}) => {
+  if (timeZone === BRISBANE) return brisbaneDay(t);
+  const ms = millis(t);
+  return ms ? zonedDay(ms, timeZone) : null;
+};
+/** Monday of the week containing `t`, as 'YYYY-MM-DD', in `timeZone` (default Brisbane). */
+export const reportWeek = (t, { timeZone = BRISBANE } = {}) => {
+  if (timeZone === BRISBANE) return brisbaneWeek(t);
+  const day = reportDay(t, { timeZone });
+  if (!day) return null;
+  const d = new Date(`${day}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow)).toISOString().slice(0, 10);
+};
+
 export function median(values) {
   const a = values.filter((v) => v > 0).sort((x, y) => x - y);
   if (!a.length) return null;
@@ -61,8 +87,12 @@ export function median(values) {
  * what the buyer wants (no name, contact or preferences) and get positional ids.
  * Opinions a Premarket administrator excluded (utils/opinionExclusion.js) are left out of every list and figure, and
  * disclosed as `summary.excluded` ({ count, reasons, excludedAt } or null) for the report to state.
+ * `country`: the campaign's country (its `country` field; absent = Australia). Registration days and weekly buckets
+ * are calendar days in that country's report time zone: Brisbane for Australia (exactly as before), Auckland for
+ * New Zealand.
  */
-export function separateOpinions(docs, { buyers = {}, withIdentity = true } = {}) {
+export function separateOpinions(docs, { buyers = {}, withIdentity = true, country } = {}) {
+  const timeZone = timeZoneForCountry(country);
   const excluded = exclusionSummary(docs);
   // Every opinion-type record: price opinions, registrations, and older records that hold both.
   const records = (docs || []).filter((o) => o && o.type === 'opinion' && !isExcludedOpinion(o));
@@ -84,7 +114,7 @@ export function separateOpinions(docs, { buyers = {}, withIdentity = true } = {}
       const row = {
         id: withIdentity ? o.id : `registration-${i + 1}`,
         serious: true,
-        registeredOn: brisbaneDay(o.createdAt),
+        registeredOn: reportDay(o.createdAt, { timeZone }),
         nextAction: o.nextAction || null,
         timeframe: o.timeframe || null,
         buyerType: o.buyerType || null,
@@ -112,7 +142,7 @@ export function separateOpinions(docs, { buyers = {}, withIdentity = true } = {}
   const weeks = new Map();
   for (const o of opinions) {
     const a = amountOf(o);
-    const w = brisbaneWeek(o.createdAt);
+    const w = reportWeek(o.createdAt, { timeZone });
     if (a > 0 && w) weeks.set(w, [...(weeks.get(w) || []), a]);
   }
   const weekly = [...weeks.entries()]
