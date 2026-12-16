@@ -172,13 +172,23 @@ describe('POST /api/emails', () => {
     expect(res.status).toBe(401);
   });
 
-  it('succeeds with valid auth and body', async () => {
+  it('succeeds for the property owner sending to their own address (full matrix: emails-endpoint-security.test.js)', async () => {
+    setupValidAuth();
+    const res = await handler(makeRequest(
+      { propertyId: 'p1', email: 'test@example.com' },
+      'Bearer valid-token',
+      'http://localhost/api/emails',
+    ));
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses the old request shape (no propertyId, any address)', async () => {
     setupValidAuth();
     const res = await handler(makeRequest(
       { email: 'a@b.com', name: 'Test', address: '123 St', visibility: true },
       'Bearer valid-token',
       'http://localhost/api/emails',
     ));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(400);
   });
 });

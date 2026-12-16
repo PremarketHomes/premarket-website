@@ -89,14 +89,20 @@ export async function sendPropertyReadyEmail(userEmail, userFirstName, propertyA
  * No longer references "approval" — everything is auto-approved.
  * Educates about private vs public listing visibility.
  */
+// Name and address come from an account holder's own property record, which they can edit freely, so they are
+// escaped (HTML) and flattened to one line (subject/preview) — never trusted as markup.
+const oneLineText = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+
 export async function sendPropertyLiveEmail(userEmail, userFirstName, propertyAddress, visibility) {
   const isPublic = visibility === true;
   const visibilityLabel = isPublic ? 'Public' : 'Private (Premarket)';
   const visibilityColor = isPublic ? '#10b981' : '#f59e0b';
+  const safeName = esc(oneLineText(userFirstName));
+  const safeAddress = esc(oneLineText(propertyAddress));
 
   const bodyHTML = `
-    ${greeting(userFirstName)}
-    ${p(`Great news — your property at <strong>${propertyAddress}</strong> is now live on Premarket.`)}
+    ${greeting(safeName)}
+    ${p(`Great news — your property at <strong>${safeAddress}</strong> is now live on Premarket.`)}
 
     ${infoBox(`
       <p class="t-muted" style="margin:0 0 8px 0; font-size:13px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.5px;">Current Listing Visibility</p>
@@ -119,7 +125,7 @@ export async function sendPropertyLiveEmail(userEmail, userFirstName, propertyAd
     to: userEmail,
     subject: 'Your property is now live on Premarket',
     html: wrapEmail({
-      previewText: `Your property at ${propertyAddress} is now live on Premarket`,
+      previewText: `Your property at ${safeAddress} is now live on Premarket`,
       bodyHTML,
       recipientEmail: userEmail,
       reason: "You're receiving this because you listed a property on Premarket.",
@@ -135,9 +141,11 @@ export const sendPropertyApprovalEmail = (email, name, address, visibility) =>
  * Sent to agents when a new prospect (vendor) adds their property.
  */
 export async function sendPropertyAgentEmail(userEmail, userFirstName, propertyAddress) {
+  const plainAddress = oneLineText(propertyAddress);
+  const safeAddress = esc(plainAddress);
   const bodyHTML = `
-    ${greeting(userFirstName)}
-    ${p(`A new prospect has added their home at <strong>${propertyAddress}</strong> to your Premarket profile.`)}
+    ${greeting(esc(oneLineText(userFirstName)))}
+    ${p(`A new prospect has added their home at <strong>${safeAddress}</strong> to your Premarket profile.`)}
     ${p("You'll find this property in your <strong>Premarket dashboard</strong>.")}
 
     ${infoBox(`
@@ -158,9 +166,9 @@ export async function sendPropertyAgentEmail(userEmail, userFirstName, propertyA
 
   return sendEmail({
     to: userEmail,
-    subject: `New Prospect Added: ${propertyAddress}`,
+    subject: `New Prospect Added: ${plainAddress}`,
     html: wrapEmail({
-      previewText: `A new prospect added ${propertyAddress} to your profile`,
+      previewText: `A new prospect added ${safeAddress} to your profile`,
       bodyHTML,
       recipientEmail: userEmail,
       reason: "You're receiving this because a vendor added a property to your Premarket profile.",
