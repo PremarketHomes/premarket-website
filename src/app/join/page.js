@@ -8,6 +8,7 @@ import { auth, db } from '../firebase/clientApp';
 import { useRouter } from 'next/navigation';
 import AuthShell from '../components/public-site/AuthShell';
 import { authFetch } from '../utils/authFetch';
+import { formatNzPhoneInput, nzNationalDigits } from '../utils/phone';
 import { useAuth } from '../context/AuthContext';
 import {
   AUTH_LABEL_CLASS,
@@ -18,6 +19,7 @@ import {
 } from '../components/public-site/authFieldStyles';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NZ_CODE = '+64';
 
 export default function AgentSignup() {
   const router = useRouter();
@@ -66,7 +68,11 @@ export default function AgentSignup() {
     { code: '+65', country: 'SG', flag: '🇸🇬' },
   ];
 
-  const formatPhoneNumber = (value) => {
+  const formatPhoneNumber = (value, countryCode) => {
+    // New Zealand: typed in its local format ("021 123 4567", "09 123 4567"); the leading 0 is dropped when it is
+    // saved as +64 (see nzPhoneDigits below).
+    if (countryCode === NZ_CODE) return formatNzPhoneInput(value);
+
     // Remove all non-digits
     const digits = value.replace(/\D/g, '');
 
@@ -76,13 +82,18 @@ export default function AgentSignup() {
     return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 9)}`;
   };
 
+  // The digits saved after the country code: New Zealand without its national 0 (a valid mobile or landline, else
+  // ''), every other country exactly as before.
+  const phoneDigitsFor = (phone, countryCode) => (countryCode === NZ_CODE ? (nzNationalDigits(phone) || '') : phone.replace(/\D/g, ''));
+  const phoneDigitsInvalid = (digits, countryCode) => (countryCode === NZ_CODE ? !digits : digits.length < 9);
+
   const handlePhoneChange = (e) => {
-    const formatted = formatPhoneNumber(e.target.value);
+    const formatted = formatPhoneNumber(e.target.value, formData.countryCode);
     setFormData({ ...formData, phone: formatted });
   };
 
   const handleOfficePhoneChange = (e) => {
-    const formatted = formatPhoneNumber(e.target.value);
+    const formatted = formatPhoneNumber(e.target.value, officeFormData.countryCode);
     setOfficeFormData({ ...officeFormData, phone: formatted });
   };
 
@@ -98,8 +109,8 @@ export default function AgentSignup() {
       setOfficeError('Password must be at least 6 characters');
       return;
     }
-    const phoneDigits = officeFormData.phone.replace(/\D/g, '');
-    if (phoneDigits.length < 9) {
+    const phoneDigits = phoneDigitsFor(officeFormData.phone, officeFormData.countryCode);
+    if (phoneDigitsInvalid(phoneDigits, officeFormData.countryCode)) {
       setOfficeError('Please enter a valid phone number');
       return;
     }
@@ -215,8 +226,8 @@ export default function AgentSignup() {
       return;
     }
 
-    const phoneDigits = formData.phone.replace(/\D/g, '');
-    if (phoneDigits.length < 9) {
+    const phoneDigits = phoneDigitsFor(formData.phone, formData.countryCode);
+    if (phoneDigitsInvalid(phoneDigits, formData.countryCode)) {
       setError('Please enter a valid phone number');
       return;
     }
@@ -423,8 +434,8 @@ export default function AgentSignup() {
                 value={officeFormData.phone}
                 onChange={handleOfficePhoneChange}
                 className={`flex-1 ${AUTH_INPUT_CLASS}`}
-                placeholder="412 345 678"
-                maxLength={11}
+                placeholder={officeFormData.countryCode === NZ_CODE ? '021 123 4567' : '412 345 678'}
+                maxLength={officeFormData.countryCode === NZ_CODE ? 13 : 11}
               />
             </div>
           </div>
@@ -535,8 +546,8 @@ export default function AgentSignup() {
               value={formData.phone}
               onChange={handlePhoneChange}
               className={`flex-1 ${AUTH_INPUT_CLASS}`}
-              placeholder="412 345 678"
-              maxLength={11}
+              placeholder={formData.countryCode === NZ_CODE ? '021 123 4567' : '412 345 678'}
+              maxLength={formData.countryCode === NZ_CODE ? 13 : 11}
             />
           </div>
         </div>

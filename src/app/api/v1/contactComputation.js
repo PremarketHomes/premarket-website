@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/nextjs';
 import { isExcludedOpinion } from '../../utils/opinionExclusion';
 import { isRegistrationOnly } from '../../utils/opinionRecords';
+import { nzE164 } from '../../utils/phone';
 
 /**
  * Contact Computation Engine
@@ -24,6 +25,11 @@ export function normalizePhone(phone) {
     cleaned = '0' + cleaned.slice(3);
   } else if (cleaned.startsWith('61') && cleaned.length === 11) {
     cleaned = '0' + cleaned.slice(2);
+  } else if (nzE164(cleaned)) {
+    // New Zealand (+64 / 0064 / 64, with or without the national 0): one key per number, kept as +64… so it can never
+    // collide with an Australian 0… number. A local 0… number without a country code is left as it is (it can't be
+    // told apart from an Australian one).
+    return nzE164(cleaned);
   }
   // Only return valid 10-digit AU numbers
   if (/^0\d{9}$/.test(cleaned)) return cleaned;
