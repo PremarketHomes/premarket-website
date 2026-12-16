@@ -143,6 +143,20 @@ describe.skipIf(!ON)('Your Day 2027 sponsorship (Firestore emulator)', () => {
     expect((await all('propertyCharges', (q) => q.where('status', '==', 'pending'))).length).toBe(0);
   });
 
+  it('NZ: a New Zealand agent’s sponsored campaign is an NZ / NZD campaign; the sponsorship stays A$200 value, $0 payable, never an NZD charge', async () => {
+    await participant('kiwi', 'NZ');
+    const nzInput = { address: 'Ponsonby, Auckland, New Zealand', formattedAddress: '12 Example Street, Ponsonby, Auckland 1011, New Zealand', streetNumber: '12', streetName: 'Example Street', suburb: 'Ponsonby', city: 'Auckland', state: 'Auckland', postcode: '1011', country: 'NZ', price: '1250000', bedrooms: 3, bathrooms: 2, carSpaces: 1, propertyType: 1, imageUrls: ['https://premarketvideos.b-cdn.net/a.jpg'], title: 'NZ campaign' };
+    const r = await createSponsoredCampaign(db, { eventId: EV, ownerUid: 'kiwi', requestId: rid(), input: nzInput, acceptTerms: true });
+    expect((await db.collection('properties').doc(r.propertyId).get()).data()).toMatchObject({ country: 'NZ', currency: 'NZD', city: 'Auckland', state: 'Auckland' });
+    expect((await db.collection(COLL.campaigns).doc(r.propertyId).get()).data()).toMatchObject({ country: 'NZ', currency: 'NZD', sponsorshipValue: { amount: 200, currency: 'AUD' } });
+    const charge = (await db.collection('propertyCharges').doc(r.propertyId).get()).data();
+    expect(charge).toMatchObject({ status: 'excluded', sponsorship: { valueCurrency: 'AUD', payableAmount: 0 } });
+    expect(JSON.stringify(charge)).not.toContain('NZD');
+    // An AU address from an NZ participant is refused.
+    await participant('kiwi2', 'NZ');
+    await expect(createFor('kiwi2')).rejects.toMatchObject({ reason: 'country-mismatch' });
+  });
+
   it('IDEMPOTENT: the same request sent 5 times at once creates one campaign and uses one place', async () => {
     await participant('ben');
     const requestId = rid();

@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { buildSponsorshipExclusion } from '../billingService';
 import { ManagedCampaignError, sanitizePropertyInput, loadUser } from '../managedCampaignService';
 import { pickNotificationUser } from '../../../utils/notificationUser';
+import { normalizeCountry, campaignCountryFields } from '../../../utils/campaignCountry';
 import {
   COLL, EventError, eventDefinition, effectiveConfig, participantDocId, auditEntry,
 } from './eventStore';
@@ -57,7 +58,7 @@ export async function createSponsoredCampaign(db, {
   if (!part || part.status !== 'approved') throw new EventError('Your Your Day application must be approved first.', 403, 'not-approved');
 
   // Country: the campaign's address country must match the participant's verified participation country.
-  const campaignCountry = input?.country === 'NZ' ? 'NZ' : 'AU';
+  const campaignCountry = normalizeCountry(input?.country); // same rule as every campaign: 'NZ' only when chosen
   if (campaignCountry !== part.country) {
     throw new EventError(`This sponsored place is for a property in ${def.countries[part.country]?.name || part.country}.`, 400, 'country-mismatch');
   }
@@ -109,7 +110,7 @@ export async function createSponsoredCampaign(db, {
     stats: { views: 0 },
     termsAcceptedAt: FieldValue.serverTimestamp(),
     // Display only (the buyer page shows NZD for a New Zealand campaign). AU campaigns stay exactly as today.
-    ...(campaignCountry === 'NZ' ? { country: 'NZ', currency: 'NZD' } : {}),
+    ...campaignCountryFields(campaignCountry),
   };
 
   const exclusion = await buildSponsorshipExclusion({
