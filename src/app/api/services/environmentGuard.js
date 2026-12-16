@@ -62,7 +62,18 @@ export const PREVIEW_READ_ONLY_MESSAGE =
 
 /* ───────────── outbound email ───────────── */
 
-export const emailGuardActive = (env = process.env) => deploymentEnv(env) === 'preview';
+/**
+ * A hosted STAGING deployment (its own Vercel project, pointed at the staging Firebase project). Marked by
+ * PREMARKET_STAGING=1, which is never set in production. Fail-safe: the flag alone turns the email guard on, whatever
+ * backend the deployment points at, so a misconfigured staging deployment still can't email anyone.
+ */
+export const stagingFlagSet = (env = process.env) => env.PREMARKET_STAGING === '1';
+export const isIsolatedStaging = (env = process.env) => stagingFlagSet(env) && !pointsAtLiveBackend(env);
+
+/** Event features (Your Day). OFF unless EVENTS_ENABLED=1, which only the staging deployment sets until founder approval. */
+export const eventsEnabled = (env = process.env) => env.EVENTS_ENABLED === '1';
+
+export const emailGuardActive = (env = process.env) => deploymentEnv(env) === 'preview' || stagingFlagSet(env);
 
 export function parseEmailAllowlist(env = process.env) {
   return String(env.EMAIL_ALLOWLIST || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -107,6 +118,8 @@ export function describeEnvironment(env = process.env) {
     pointsAtLiveBackend: pointsAtLiveBackend(env),
     previewWritesBlocked: previewWritesBlocked(env),
     emailGuard: { active: emailGuardActive(env), allowlistEntries: emailGuardActive(env) ? parseEmailAllowlist(env).length : null },
+    staging: { flagSet: stagingFlagSet(env), isolated: isIsolatedStaging(env) },
+    eventsEnabled: eventsEnabled(env),
     teamRegistrationsEnabled: teamRegistrationsEnabled(env),
     officeRegistrationsEnabled: officeRegistrationsEnabled(env),
     managedCampaignsEnabled: managedCampaignsEnabled(env),

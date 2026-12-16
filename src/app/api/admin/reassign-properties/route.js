@@ -59,10 +59,16 @@ export async function POST(request) {
     const changed = [];
     const unchanged = [];
     const missing = [];
+    const refused = [];
     for (const propertyId of propertyIds) {
       const ref = adminDb.collection('properties').doc(propertyId);
+      // A sponsored event campaign's owner is part of its event attribution: it is reassigned only through the event
+      // console (which moves the attribution with it and keeps the billing exclusion). Refused here, never half-moved.
+      const attributionRef = adminDb.collection('eventCampaigns').doc(propertyId);
       const result = await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
+        const attribution = await tx.get(attributionRef);
+        if (attribution.exists) return { status: 'refused', reason: 'event-campaign' };
         if (!snap.exists) return { status: 'missing' };
         const property = snap.data();
         if (property.userId === targetUserId) return { status: 'unchanged', seq: Number(property.ownership?.seq) || 0 };
@@ -78,6 +84,7 @@ export async function POST(request) {
       });
       if (result.status === 'changed') changed.push({ propertyId, seq: result.seq });
       else if (result.status === 'unchanged') unchanged.push({ propertyId, seq: result.seq });
+      else if (result.status === 'refused') refused.push({ propertyId, reason: result.reason });
       else missing.push(propertyId);
     }
 
@@ -109,6 +116,8 @@ export async function POST(request) {
       missing: missing.length,
       notified,
       notificationSkips,
+      // Only present when something was refused, so every existing response is unchanged.
+      ...(refused.length ? { refused, refusedMessage: 'Sponsored event campaigns can only be reassigned from the event console (Admin › Events), which keeps their sponsorship and billing exclusion.' } : {}),
     });
   } catch (err) {
     console.error('Reassign properties error:', err);

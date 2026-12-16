@@ -20,6 +20,7 @@ import {
   approveDraftIdempotencyKey,
 } from '../../../../../services/runItemInvoice';
 import { verifyAdmin } from '../../../../../middleware/auth';
+import { SponsoredChargeError } from '../../../../../services/events/sponsorshipGuard';
 
 // stableInvoiceIdempotencyKey (services/runItemInvoice.js) is deterministic, not random: the
 // same invoiceRunItem always produces the same key, forever. Attached to the one real
@@ -229,7 +230,9 @@ export async function POST(request, { params }) {
         console.error(`Error creating invoice for ${item.agencyName}:`, err);
         errors.push({ agencyName: item.agencyName, error: err.message, stage: 'create' });
         await itemRef.update({ status: 'error', lastError: err.message });
-        if (err instanceof InvoiceReferenceConflictError) {
+        if (err instanceof InvoiceReferenceConflictError || err instanceof SponsoredChargeError) {
+          // (SponsoredChargeError: a sponsored event campaign reached this run. Releasing it to 'pending' would only
+          // queue it again; it stays here, never invoiced, for a human to exclude.)
           // An invoice with this reference already exists in Xero but is not this item's. Retrying
           // cannot fix that, and releasing the charges would let another run bill them again —
           // leave them queued in this run for a human to resolve.

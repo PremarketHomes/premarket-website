@@ -1,6 +1,18 @@
 import { buildRegistrationPath } from '../../utils/registrationLink';
 import { Resend } from 'resend';
-import { filterRecipients } from './environmentGuard';
+import { filterRecipients, isIsolatedStaging } from './environmentGuard';
+
+async function recordStagingOutbox({ to, subject, html, headers }) {
+  const { adminDb } = await import('../../firebase/adminApp');
+  await adminDb.collection('stagingEmailOutbox').add({
+    to: (Array.isArray(to) ? to : [to]).slice(0, 10),
+    subject: String(subject || '').slice(0, 300),
+    type: headers?.['X-Premarket-Type'] || null,
+    html: String(html || '').slice(0, 200000),
+    suppressed: true,
+    at: new Date(),
+  });
+}
 import { wrapEmail, ctaButton, ctaButtonDark, infoBox, greeting, p, signature, eyebrow, heading, lead, divider, detailList, steps, esc, toPlainText, COLORS, BASE_URL } from './emailTemplates';
 
 const FROM_EMAIL = 'Premarket <no-reply@mail.premarket.homes>';
@@ -27,6 +39,8 @@ export async function sendEmail({ to, subject, html, text, attachments, idempote
   const guarded = filterRecipients(to);
   if (guarded.allowed.length === 0) {
     console.warn(`email suppressed on a preview deployment: ${guarded.blocked.length} recipient(s) not on EMAIL_ALLOWLIST`);
+    // Isolated staging only: keep a copy (never sent) so the event console can show what would have gone out.
+    if (isIsolatedStaging()) await recordStagingOutbox({ to: guarded.blocked, subject, html, headers }).catch(() => {});
     return { data: null, error: null, suppressed: true };
   }
   to = Array.isArray(to) ? guarded.allowed : guarded.allowed[0];

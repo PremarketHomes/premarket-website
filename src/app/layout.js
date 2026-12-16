@@ -87,6 +87,10 @@ export const metadata = {
   },
 };
 
+// The isolated staging build (PREMARKET_STAGING=1) never loads the production Google Tag Manager container, so staging
+// and demo traffic can't reach production analytics. Production (flag unset) is unchanged.
+const ANALYTICS_ON = process.env.PREMARKET_STAGING !== '1';
+
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
@@ -105,6 +109,7 @@ export default function RootLayout({ children }) {
         <script id="datalayer-init" dangerouslySetInnerHTML={{ __html: 'window.dataLayer = window.dataLayer || [];' }} />
         {/* Google Tag Manager: loaded when the browser is idle after the page has loaded (was straight after hydration),
             so its ~290 KB no longer competes with the page on mobile. Queued events are not lost. */}
+        {ANALYTICS_ON && (
         <Script id="google-tag-manager" strategy="lazyOnload">
           {`
             (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
@@ -114,18 +119,21 @@ export default function RootLayout({ children }) {
             })(window,document,'script','dataLayer','GTM-PS65V87');
           `}
         </Script>
+        )}
       </head>
-      
+
       <body className={` antialiased bg-white`}>
         {/* Google Tag Manager (noscript) */}
+        {ANALYTICS_ON && (
         <noscript>
-          <iframe 
+          <iframe
             src="https://www.googletagmanager.com/ns.html?id=GTM-PS65V87"
-            height="0" 
-            width="0" 
+            height="0"
+            width="0"
             style={{ display: 'none', visibility: 'hidden' }}
           />
         </noscript>
+        )}
         
         <AuthProvider>
           <ModalProvider>

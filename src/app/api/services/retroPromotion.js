@@ -74,6 +74,7 @@ function assertChargeApplicable(charge, promo, env) {
   if (charge.status === 'queued' || (charge.status === 'pending' && charge.runId)) refuse('in-draft-run', MESSAGES.inRun);
   if (charge.status === 'invoiced' || charge.status === 'reversed') refuse('already-invoiced', MESSAGES.invoiced);
   if (charge.promoCode || charge.promoRedemptionId) refuse('already-promo', MESSAGES.alreadyPromo);
+  if (charge.sponsorship || charge.adjustment?.by === 'sponsorship') refuse('sponsored', 'This campaign is a sponsored event campaign and is never billed.');
   if (charge.testCampaign === true) refuse('test-campaign', MESSAGES.test);
   if (charge.status !== 'pending') refuse('not-pending', MESSAGES.notPending);
   if (charge.billingEntityType !== 'office' || !eligibleOfficeIds(promo, env).includes(charge.officeId)) refuse('not-eligible', MESSAGES.notOffice, 403);

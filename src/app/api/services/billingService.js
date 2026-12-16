@@ -886,6 +886,26 @@ export async function recordPropertyCharge(property) {
   const existing = await chargeRef.get();
   if (existing.exists) return { created: false, chargeId: propertyId, reason: 'already-recorded' };
 
+  // Defence in depth for sponsored event campaigns: their excluded record is created in the same transaction as the
+  // campaign, so it always exists already. If it ever didn't, never create a PENDING charge for one: record the
+  // sponsored exclusion instead (from the server-only attribution, never from anything on the property document).
+  const attribution = await adminDb.collection('eventCampaigns').doc(propertyId).get();
+  if (attribution.exists && attribution.data()?.sponsored === true) {
+    const a = attribution.data();
+    const exclusion = await buildSponsorshipExclusion({
+      propertyId, propertyAddress: property.formattedAddress || property.address, agentUserId,
+      eventId: a.eventId, allocationId: a.allocationId, valueAmount: a.sponsorshipValue?.amount, valueCurrency: a.sponsorshipValue?.currency,
+      reason: 'Sponsored event campaign (record restored by the billing sweep). Not billable.',
+    });
+    try {
+      await chargeRef.create(exclusion);
+    } catch (err) {
+      if (isAlreadyExistsError(err)) return { created: false, chargeId: propertyId, reason: 'already-recorded' };
+      throw err;
+    }
+    return { created: true, chargeId: propertyId, sponsored: true };
+  }
+
   const chargeData = await resolveChargeForAgent({
     propertyId,
     propertyAddress: property.formattedAddress || property.address,
@@ -1012,6 +1032,34 @@ export async function buildPromoExclusion({ propertyId, propertyAddress, agentUs
     promoCode,
     promoRedemptionId: redemptionId,
     adjustment: { action: 'excluded', reason, adminUid: null, by: 'promotion', at: FieldValue.serverTimestamp() },
+  };
+}
+
+/**
+ * The billing record for a SPONSORED EVENT campaign (e.g. Harcourts Your Day): the same shape as the charge it would
+ * otherwise get (so admin screens read it like any other), created already 'excluded' in the same transaction as the
+ * campaign and its event attribution. The sponsorship VALUE (A$200) is recorded separately from the PAYABLE amount
+ * ($0): `sponsorship.payableAmount` is always 0 and the record is never pending, never swept, never put in an invoice
+ * run and never sent to Xero. Like a promotion, it is a real campaign: `testCampaign` is not set, so it counts in
+ * reporting (including the office's own HPH reporting, if that office takes part).
+ */
+export async function buildSponsorshipExclusion({ propertyId, propertyAddress, agentUserId, eventId, allocationId, valueAmount = 200, valueCurrency = 'AUD', reason }) {
+  if (!propertyId || !agentUserId || !eventId || !allocationId) throw new Error('buildSponsorshipExclusion: missing arguments');
+  const charge = await resolveChargeForAgent(
+    { propertyId, propertyAddress, agentUserId, propertyCreatedAt: new Date() },
+    { recordOnly: true },
+  );
+  return {
+    ...charge,
+    status: 'excluded',
+    sponsorship: {
+      eventId,
+      allocationId,
+      valueAmount: Number(valueAmount) || 200,
+      valueCurrency: valueCurrency || 'AUD',
+      payableAmount: 0,
+    },
+    adjustment: { action: 'excluded', reason: reason || 'Sponsored event campaign. Not billable.', adminUid: null, by: 'sponsorship', at: FieldValue.serverTimestamp() },
   };
 }
 

@@ -95,6 +95,20 @@ const nextConfig = {
   // Generate metadata for all pages
   async headers() {
     return [
+      // Isolated staging (PREMARKET_STAGING=1): nothing is ever indexed. Production (flag unset) is unchanged.
+      ...(process.env.PREMARKET_STAGING === '1' ? [{
+        source: '/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow, noimageindex' }],
+      }] : []),
+      {
+        // Your Day (proposed partnership concept, private until approved): never indexed.
+        source: '/yourday/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+      {
+        source: '/yourday',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
       {
         // Open Home Experience concept (demo only): never indexed.
         source: '/concepts/:path*',

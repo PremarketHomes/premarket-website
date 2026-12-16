@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { verifyAdmin } from '../../../middleware/auth';
 import { recordPropertyCharge } from '../../../services/billingService';
 import { withChargeDetails } from '../../../services/chargeDetails';
+import { isSponsoredCharge, isSponsoredProperty } from '../../../services/events/sponsorshipGuard';
 
 /**
  * POST /api/admin/invoicing/agency-invoice
@@ -67,6 +68,11 @@ export async function POST(request) {
       // created 'excluded'; this guard holds even if one were ever pending).
       if (charge.promoCode || charge.promoRedemptionId || charge.testCampaign === true) {
         skipped.push({ propertyId, reason: 'not-billable-waiver' });
+        continue;
+      }
+      // Sponsored event campaigns: never billable (charge record or server-only attribution).
+      if (isSponsoredCharge(charge) || (await isSponsoredProperty(adminDb, propertyId))) {
+        skipped.push({ propertyId, reason: 'not-billable-sponsored' });
         continue;
       }
 

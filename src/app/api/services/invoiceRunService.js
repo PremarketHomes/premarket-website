@@ -20,6 +20,7 @@ import { adminDb } from '../../firebase/adminApp';
 import { FieldValue } from 'firebase-admin/firestore';
 import { reconcileMissingCharges, resolveBillingContact } from './billingService';
 import { withChargeDetails } from './chargeDetails';
+import { filterOutSponsored } from './events/sponsorshipGuard';
 
 /**
  * Groups a list of { id, ...chargeData } charge docs by
@@ -122,6 +123,9 @@ export async function createInvoiceRunFromPendingCharges({ createdBy, onlyEntity
     .map((d) => ({ id: d.id, ...d.data() }))
     .filter((c) => c.billingEntityType !== 'review')
     .filter((c) => !c.promoCode && !c.promoRedemptionId && c.testCampaign !== true);
+  // Sponsored event campaigns (e.g. Your Day) are created 'excluded' too; same belt-and-braces guard, checked against
+  // both the charge's own sponsorship block and the independent server-only event attribution record.
+  charges = (await filterOutSponsored(adminDb, charges)).billable;
 
   // Every charge's billingEntityKey is exclusively one agent's own
   // (`agent:{uid}` — see billingService.js's resolveBillingEntity).

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const store = { properties: {}, users: {} };
+const store = { properties: {}, users: {}, eventCampaigns: {} };
 const sendOnce = vi.fn();
 let admin = { authenticated: true, uid: 'admin1' };
 
@@ -26,6 +26,7 @@ const call = (body) => POST(new Request('http://x/api/admin/reassign-properties'
 beforeEach(() => {
   store.properties = { p1: { userId: 'old' }, p2: { userId: 'old' }, p3: { userId: 'agent9' } };
   store.users = { agent9: { email: 'a@example.com' }, other: { email: 'o@example.com' } };
+  store.eventCampaigns = {};
   sendOnce.mockReset();
   sendOnce.mockResolvedValue({ sent: true });
   admin = { authenticated: true, uid: 'admin1' };
@@ -108,6 +109,22 @@ describe('POST /api/admin/reassign-properties', () => {
   it('reports missing properties instead of failing the whole request', async () => {
     const body = await (await call({ propertyIds: ['p1', 'nope'], targetUserId: 'agent9' })).json();
     expect(body).toMatchObject({ changed: 1, missing: 1 });
+  });
+
+  it('refuses a sponsored event campaign (moved only from the event console) and still moves the others', async () => {
+    store.eventCampaigns = { p1: { eventId: 'yourday-2027', sponsored: true } };
+    const body = await (await call({ propertyIds: ['p1', 'p2'], targetUserId: 'agent9' })).json();
+    expect(body).toMatchObject({ changed: 1, refused: [{ propertyId: 'p1', reason: 'event-campaign' }] });
+    expect(body.refusedMessage).toMatch(/event console/);
+    expect(store.properties.p1.userId).toBe('old');
+    expect(store.properties.p2.userId).toBe('agent9');
+    expect(sendOnce).not.toHaveBeenCalled();
+  });
+
+  it('a request with no event campaigns returns exactly the same keys as before', async () => {
+    const body = await (await call({ propertyIds: ['p1'], targetUserId: 'agent9' })).json();
+    expect(body).not.toHaveProperty('refused');
+    expect(body).not.toHaveProperty('refusedMessage');
   });
 
   it('validates input', async () => {

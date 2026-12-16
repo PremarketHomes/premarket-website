@@ -23,6 +23,7 @@ import { taxTypeForGstAmount } from './xeroTaxTypes';
 import { withChargeDetails } from './chargeDetails';
 import { chargeLineDescription } from '../../utils/chargeLine';
 import { invoiceDates } from './invoiceDates';
+import { assertNoSponsoredProperties } from './events/sponsorshipGuard';
 
 /** The invoicing settings an invoice is built with (settings/invoicing), with the same defaults Send has always used. */
 export function invoiceSettings(settings = {}) {
@@ -56,6 +57,10 @@ export function approveDraftIdempotencyKey(itemId) {
  */
 export async function buildRunItemInvoice({ itemId, item, runData, confirmed, settings, now = new Date() }) {
   const { accountCode, invoicePrefix, paymentTermsDays } = invoiceSettings(settings);
+
+  // Final guard before anything reaches Xero (Send and Preview both build here): a sponsored event campaign can never
+  // appear on an invoice, payable or $0. Throws SponsoredChargeError; the item is left for a human to resolve.
+  await assertNoSponsoredProperties(adminDb, (item.properties || []).map((p) => p.propertyId));
 
   // The Xero contact is the confirmed LEGAL billing name (no technical suffix on the
   // customer-facing name). The entity -> contact link is remembered by id in a server-only
