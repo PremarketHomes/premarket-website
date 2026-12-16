@@ -31,8 +31,10 @@ Proposed partnership concept: subject to Harcourts approval. Not a public offer.
    buyers for her sponsored campaign (counts only, never buyer details next to a price).
 8. **Harcourts leadership** — log in as *Leadership AU + NZ (demo)* → `/dashboard/yourday/leadership`:
    participation, places used of 100, weekly activity, activation, by region / office, price sentiment per currency
-   (with its method and minimum group sizes). Switch ALL / Australia / New Zealand. Then *Leadership Australia
-   (demo)*: New Zealand isn't available to that account at all.
+   (with its method and minimum group sizes). Switch ALL / Australia / New Zealand. This account is also allowed to
+   see named agents, so "Agents who consented to be named" lists the top six of the agents who ticked consent.
+   Then *Leadership Australia (demo)*: New Zealand isn't available to that account at all, and no agent is named.
+   A new campaign starts **Private** (the workspace says so): open it and switch Private to Public to show buyers.
 
 ## Points worth making
 - One platform: the sponsored campaign is an ordinary Premarket campaign; no separate app, data or logins.

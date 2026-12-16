@@ -53,14 +53,19 @@ needed before anything is public. Production keeps every event page and route sw
       only to verified recipients who haven't unsubscribed.
 
 ## Evidence (on the branch, 2026-12-16)
-- Unit: 3,362+ pass; 5 pre-existing failures (leadership-hub ×2, leadership-invites ×3) that also fail on origin/main.
-- End-to-end (Firestore emulator, real transactions): 34/34, four consecutive full runs. Includes:
+- Unit: 3,367 pass, 1 skipped; 5 pre-existing failures (leadership-hub ×2, leadership-invites ×3) that also fail on
+  origin/main.
+- End-to-end (Firestore emulator, real transactions): 34/34 in six of seven full runs (see the HPH note below). Includes:
   CAP (150 simultaneous agents → exactly 100 places, 50 told "full"; a late wave of 30 all refused), ONE PER AGENT,
   REDEEM, NZ, IDEMPOTENT, ONE CAMPAIGN PER PLACE, DELETION, DEFENCE IN DEPTH, NZ NOT INVOICED, WAITLIST, REASSIGNMENT,
   EXPIRY, RULES, APPLY, LEADERSHIP, FLAG.
 - Firestore rules tests: 785 pass (security branch).
 - New Zealand: 135 tests; Australian output byte-identical.
-- Known test-environment flake: hph-promo "RETRIES" could fail when run straight after the 150-request CAP test in
-  the same emulator; passes 10/10 in isolation on both main and the branch; mitigated (the event test file leaves the
-  emulator settled) and green in the last four full runs.
+- Pre-existing test flake (origin/main too): hph-promo "RETRIES" sends one request 6 times at once and expects exactly
+  5 "duplicate" answers. The emulator sometimes cuts off competing transactions with error code 3, so a run sees e.g.
+  3 duplicates + 2 errors. Measured 2026-12-16, 20 trials each: main 3/20 and branch 6/20 trials had such errors, and
+  in all 40 trials the guarantee held (exactly one campaign, one redemption, no pending charge). Failed 1 of 7 full
+  runs on the branch. Worth a separate fix on main: either accept "duplicate or busy" in the test, or retry that error.
+- Hosted staging browser check (dpl_6mmVaCce…, 5a83732): 15/15, including a real buyer opinion saved on staging
+  (no "preview mode"), NZ$ on an NZ campaign report, named agents for the AU+NZ grant only, distributions = 100%.
 - Pre-existing, unrelated: the emailed report shows "Registered" dates one day early on UTC servers (AU).
