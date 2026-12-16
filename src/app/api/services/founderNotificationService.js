@@ -70,6 +70,8 @@ export function classifyCharge(charge) {
   if (charge.status === 'excluded' && charge.promoCode) return 'complimentary';
   // A sponsored event campaign (e.g. Your Day): a real launch with $0 revenue, labelled by its sponsorship below.
   if (charge.status === 'excluded' && charge.sponsorship && typeof charge.sponsorship === 'object') return 'complimentary';
+  // A New Zealand campaign: a real launch, not invoiced (no NZD invoicing), labelled for review below.
+  if (charge.status === 'excluded' && charge.countryHold && typeof charge.countryHold === 'object') return 'complimentary';
   return null;
 }
 
@@ -183,7 +185,7 @@ export async function buildLaunchDetails({ propertyId, property, charge, kind, n
     kind,
     revenue: kind === 'paid' ? Number(charge.totalInc) || 0 : 0,
     wholesaleAmount: Number(charge.totalInc) || null,
-    promoLabel: kind === 'complimentary' ? charge.promoCode || (charge.sponsorship ? 'Sponsored: Your Day' : null) || null : null,
+    promoLabel: kind === 'complimentary' ? charge.promoCode || (charge.sponsorship ? 'Sponsored: Your Day' : null) || (charge.countryHold ? 'New Zealand: not invoiced (review)' : null) || null : null,
     address: row?.address || property.formattedAddress || property.address || charge.propertyAddress || null,
     thumbnailUrl: safeThumbnail(property),
     sellingAgent: row?.sellingAgentName || charge.agentName || null,

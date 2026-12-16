@@ -29,6 +29,7 @@
 
 import { adminDb } from '../../firebase/adminApp';
 import { FieldValue } from 'firebase-admin/firestore';
+import { countryOf } from '../../utils/campaignCountry';
 
 // $200 (or whatever settings/invoicing.pricePerListing is set to) is the
 // GST-INCLUSIVE total an agency is charged per property — confirmed
@@ -906,13 +907,15 @@ export async function recordPropertyCharge(property) {
     return { created: true, chargeId: propertyId, sponsored: true };
   }
 
-  const chargeData = await resolveChargeForAgent({
+  const resolved = await resolveChargeForAgent({
     propertyId,
     propertyAddress: property.formattedAddress || property.address,
     agentUserId,
     propertyCreatedAt: property.createdAt,
   });
-  if (!chargeData) return { created: false, reason: 'not-billable' };
+  if (!resolved) return { created: false, reason: 'not-billable' };
+  // New Zealand campaigns are never invoiced (no NZD invoicing): recorded 'excluded', for Premarket to review.
+  const chargeData = withCountryHold(resolved, property);
 
   try {
     await chargeRef.create(chargeData);
@@ -980,6 +983,7 @@ export async function createPropertyAndChargeAtomically(propertyData, { skipChar
       // check (see isPropertyBillable).
       propertyCreatedAt: new Date(),
     });
+    if (chargeData) chargeData = withCountryHold(chargeData, propertyData);
   } else if (!skipCharge) {
     console.warn(`createPropertyAndChargeAtomically: property ${propRef.id} has no agent userId — created without a charge`);
   }
@@ -990,6 +994,26 @@ export async function createPropertyAndChargeAtomically(propertyData, { skipChar
   });
 
   return { propertyId: propRef.id, charged: !!chargeData };
+}
+
+/**
+ * New Zealand campaigns are never invoiced: Premarket has no NZD invoicing and no Xero multi-currency, so a campaign
+ * whose stored country is 'NZ' (and that isn't sponsored, which has its own record) gets its billing record created
+ * already 'excluded', marked for review. Never pending, never swept into a run, never sent to Xero. Australian
+ * campaigns (no `country` field, or anything other than 'NZ') are returned exactly as they were.
+ *
+ * Choosing New Zealand for an Australian property gains nothing: the campaign is then shown to buyers as a New
+ * Zealand property, with NZ$ amounts. Every such record says `countryHold.reviewRequired`, so it is visible to Premarket.
+ */
+export const NZ_NOT_INVOICED_REASON = 'New Zealand campaign: not invoiced (no NZD invoicing). Review before any billing.';
+export function withCountryHold(charge, property) {
+  if (!charge || countryOf(property) !== 'NZ') return charge;
+  return {
+    ...charge,
+    status: 'excluded',
+    countryHold: { country: 'NZ', currency: 'NZD', reviewRequired: true },
+    adjustment: { action: 'excluded', reason: NZ_NOT_INVOICED_REASON, adminUid: null, by: 'country', at: FieldValue.serverTimestamp() },
+  };
 }
 
 /**

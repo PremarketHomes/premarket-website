@@ -8,19 +8,25 @@
  * block and the independent server-only attribution record (eventCampaigns), so one corrupted record isn't enough.
  */
 import { COLL } from './eventStore';
+import { countryOf } from '../../../utils/campaignCountry';
 
 export class SponsoredChargeError extends Error {
   constructor(propertyIds) {
-    super(`Refused: ${propertyIds.length} sponsored event campaign(s) can never be invoiced (${propertyIds.slice(0, 5).join(', ')}).`);
+    super(`Refused: ${propertyIds.length} sponsored or New Zealand campaign(s) can never be invoiced (${propertyIds.slice(0, 5).join(', ')}).`);
     this.name = 'SponsoredChargeError';
     this.propertyIds = propertyIds;
   }
 }
 
-/** From the charge record alone (no I/O). */
+/**
+ * From the charge record alone (no I/O). Also true for a New Zealand campaign's record (countryHold): New Zealand
+ * campaigns are never invoiced either (no NZD invoicing), so every guard below treats them the same way.
+ */
 export const isSponsoredCharge = (charge) => !!charge && (
   (charge.sponsorship && typeof charge.sponsorship === 'object')
   || charge.adjustment?.by === 'sponsorship'
+  || (charge.countryHold && typeof charge.countryHold === 'object')
+  || charge.adjustment?.by === 'country'
 );
 
 const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
@@ -35,10 +41,17 @@ async function readEach(db, collection, ids, test) {
   return out;
 }
 
-/** The subset of `propertyIds` that have a sponsored event attribution record. */
+/**
+ * The subset of `propertyIds` that must never be invoiced: a sponsored event attribution record, or a campaign whose
+ * stored country is New Zealand.
+ */
 export async function sponsoredPropertyIds(db, propertyIds) {
   const ids = [...new Set((propertyIds || []).filter((x) => typeof x === 'string' && x))];
-  return readEach(db, COLL.campaigns, ids, (d) => d?.sponsored === true);
+  const [sponsored, nz] = await Promise.all([
+    readEach(db, COLL.campaigns, ids, (d) => d?.sponsored === true),
+    readEach(db, 'properties', ids, (d) => countryOf(d) === 'NZ'),
+  ]);
+  return new Set([...sponsored, ...nz]);
 }
 
 /** Removes every sponsored charge (by its own record or by attribution). Returns { billable, refused }. */

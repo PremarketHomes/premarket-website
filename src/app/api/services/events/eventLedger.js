@@ -95,8 +95,10 @@ class PlaceTaken extends Error {}
 /**
  * Reserve one sponsored place for approved participant `uid`. Throws EventError: event-closed | not-approved |
  * limit-reached | cap-reached. Nothing is written unless a place is reserved.
+ * `fromWaitlist` (the system offering a freed place): a WAITLISTED participant is accepted too, and becomes approved in
+ * the same transaction that reserves the place, so they are never approved without one.
  */
-export async function reserveAllocation(db, { eventId, uid, actorUid, actorRole = 'agent', nowMs = Date.now() }) {
+export async function reserveAllocation(db, { eventId, uid, actorUid, actorRole = 'agent', nowMs = Date.now(), fromWaitlist = false }) {
   const def = eventDefinition(eventId);
   const r = refs(db, eventId);
   const tried = new Set();
@@ -106,7 +108,7 @@ export async function reserveAllocation(db, { eventId, uid, actorUid, actorRole 
     const [eventSnap, partSnap] = await Promise.all([r.event.get(), r.participant(uid).get()]);
     const config = effectiveConfig(def, eventSnap.exists ? eventSnap.data() : null);
     if (config.status !== 'open') throw new EventError('Sponsored places are not open right now.', 409, 'event-closed');
-    if (!partSnap.exists || partSnap.data().status !== 'approved') throw new EventError('Your Your Day application must be approved first.', 403, 'not-approved');
+    if (!partSnap.exists || !mayReserve(partSnap.data(), fromWaitlist)) throw new EventError('Your Your Day application must be approved first.', 403, 'not-approved');
     const limit = openLimit(config);
     const candidates = await findCandidates(db, eventId, limit, nowMs, tried);
     if (!candidates.length) {
@@ -120,7 +122,7 @@ export async function reserveAllocation(db, { eventId, uid, actorUid, actorRole 
     }
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
     try {
-      return await claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, placeId: pick.id });
+      return await claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, placeId: pick.id, fromWaitlist });
     } catch (e) {
       if (e instanceof PlaceTaken) { tried.add(pick.id); continue; }
       throw e;
@@ -129,7 +131,9 @@ export async function reserveAllocation(db, { eventId, uid, actorUid, actorRole 
   throw new EventError('Sponsored places are in very high demand right now. Please try again in a moment.', 503, 'busy');
 }
 
-async function claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, placeId }) {
+const mayReserve = (part, fromWaitlist) => part?.status === 'approved' || (fromWaitlist === true && part?.status === 'waitlisted');
+
+async function claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, placeId, fromWaitlist = false }) {
   const r = refs(db, eventId);
   const placeRef = r.placeById(placeId);
   return db.runTransaction(async (tx) => {
@@ -137,7 +141,7 @@ async function claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, p
     const config = effectiveConfig(def, eventSnap.exists ? eventSnap.data() : null);
     if (config.status !== 'open') throw new EventError('Sponsored places are not open right now.', 409, 'event-closed');
     const part = partSnap.exists ? partSnap.data() : null;
-    if (!part || part.status !== 'approved') throw new EventError('Your Your Day application must be approved first.', 403, 'not-approved');
+    if (!part || !mayReserve(part, fromWaitlist)) throw new EventError('Your Your Day application must be approved first.', 403, 'not-approved');
 
     const perAgent = config.sponsorship.perAgentLimit;
     const slotRefs = Array.from({ length: perAgent }, (_, i) => r.allocation(uid, i + 1));
@@ -185,6 +189,11 @@ async function claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, p
     if (oldPlace?.exists && oldPlace.data().allocationId === slotRef.id && oldPlace.data().status === 'reserved') tx.set(oldPlaceRef, freePlace(oldPlace.data()));
     tx.set(slotRef, allocation);
     tx.set(placeRef, { ...place, status: 'reserved', allocationId: slotRef.id, uid, country: allocation.country, officeKey: allocation.officeKey, expiresAtMs, propertyId: null, updatedAt: FieldValue.serverTimestamp() });
+    if (part.status === 'waitlisted') {
+      // Offered a freed place from the waitlist: approved together with the reservation.
+      tx.update(r.participant(uid), { status: 'approved', decidedAtMs: nowMs, decidedBy: 'system', history: [...(part.history || []), { at: nowMs, status: 'approved', by: 'system', note: 'place-available' }].slice(-20) });
+      auditEntry(db, { eventId, action: 'participant.approved', actorUid: 'system', actorRole: 'system', target: { uid }, detail: { note: 'place-available' } }, tx);
+    }
     auditEntry(db, { eventId, action: 'allocation.reserved', actorUid: actorUid || uid, actorRole, target: { uid, allocationId: slotRef.id, placeId }, detail: { expiresAt: new Date(expiresAtMs).toISOString() } }, tx);
     return { id: slotRef.id, ...allocation, updatedAt: null };
   }, { maxAttempts: TX_ATTEMPTS });

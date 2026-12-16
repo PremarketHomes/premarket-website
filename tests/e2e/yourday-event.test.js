@@ -5,7 +5,7 @@
  *
  *   npx firebase emulators:exec --only firestore,auth --project demo-premarket-e2e 'npx vitest run tests/e2e/yourday-event.test.js'
  */
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 
 const FS = process.env.FIRESTORE_EMULATOR_HOST;
 const ON = Boolean(FS && /^(localhost|127\.0\.0\.1)/.test(FS) && !process.env.FIREBASE_SERVICE_ACCOUNT && !process.env.FIREBASE_PROJECT_ID);
@@ -88,6 +88,9 @@ async function createFor(uid, n = 1, extra = {}) {
 describe.skipIf(!ON)('Your Day 2027 sponsorship (Firestore emulator)', () => {
   beforeAll(() => { process.env.EVENTS_ENABLED = '1'; });
   beforeEach(async () => { await clear(); await openEvent(); clearEventSnapshot(); });
+  // The CAP test pushes 180 transactions through the emulator at once. Leave it empty and give it a moment to settle,
+  // so the next test file (e.g. hph-promo's 6-at-once RETRIES test) doesn't start while it is still catching up.
+  afterAll(async () => { await clear(); await new Promise((r) => setTimeout(r, 5000)); }, 20000);
 
   it('CAP: 150 different approved agents reserving at once get exactly 100 places; 50 are told the cap is reached', async () => {
     const uids = Array.from({ length: 150 }, (_, i) => `cap${String(i).padStart(3, '0')}`);
@@ -210,6 +213,55 @@ describe.skipIf(!ON)('Your Day 2027 sponsorship (Firestore emulator)', () => {
     const sponsoredCharge = { ...charge, status: 'pending', sponsorship: { eventId: EV } };
     const check = await checkRetroPromotion(db, { chargeId: r.propertyId, charge: sponsoredCharge }).catch((e) => ({ refused: e.code || e.reason || e.message }));
     expect(JSON.stringify(check)).toMatch(/sponsored/);
+  });
+
+  it('NZ NOT INVOICED: a non-sponsored New Zealand campaign is recorded excluded (review), never pending, never in a run; Australian billing unchanged', async () => {
+    await user('kiri'); await user('aussie');
+    await db.collection('billingContacts').doc('agent:kiri').set({ billingEntityKey: 'agent:kiri', status: 'confirmed', name: 'Kiri', email: 'kiri@example.test' });
+    await db.collection('billingContacts').doc('agent:aussie').set({ billingEntityKey: 'agent:aussie', status: 'confirmed', name: 'Aussie', email: 'aussie@example.test' });
+    const nz = { userId: 'kiri', formattedAddress: '12 Example Street, Ponsonby, Auckland 1011, New Zealand', country: 'NZ', currency: 'NZD', createdAt: new Date() };
+    const au = { userId: 'aussie', formattedAddress: '1 Test Street, Paddington NSW 2021, Australia', createdAt: new Date() };
+    await db.collection('properties').doc('p_nz_plain').set(nz);
+    await db.collection('properties').doc('p_au_plain').set(au);
+    // The usual billing paths: record-charge (client wizard / managed create) and the hourly sweep.
+    expect(await recordPropertyCharge({ id: 'p_nz_plain', ...nz })).toMatchObject({ created: true });
+    expect(await recordPropertyCharge({ id: 'p_au_plain', ...au })).toMatchObject({ created: true });
+    await reconcileMissingCharges();
+    const nzCharge = (await db.collection('propertyCharges').doc('p_nz_plain').get()).data();
+    expect(nzCharge).toMatchObject({ status: 'excluded', countryHold: { country: 'NZ', reviewRequired: true }, adjustment: { by: 'country' } });
+    expect((await db.collection('propertyCharges').doc('p_au_plain').get()).data()).toMatchObject({ status: 'pending', totalInc: 200 });
+    // Even tampered to pending without its hold, the run and the Xero guard leave it out (the stored country decides).
+    const { countryHold, adjustment, ...rest } = nzCharge; void countryHold; void adjustment;
+    await db.collection('propertyCharges').doc('p_nz_plain').set({ ...rest, status: 'pending', billingEntityKey: 'agent:kiri', billingEntityType: 'agent' });
+    await createInvoiceRunFromPendingCharges({ createdBy: 'test' });
+    const lines = JSON.stringify(await all('invoiceRunItems'));
+    expect(lines).not.toContain('p_nz_plain');
+    expect(lines).toContain('p_au_plain');
+    await expect(assertNoSponsoredProperties(db, ['p_nz_plain'])).rejects.toBeInstanceOf(SponsoredChargeError);
+    await expect(assertNoSponsoredProperties(db, ['p_au_plain'])).resolves.toBeUndefined();
+  });
+
+  it('WAITLIST: when the pool is full approved agents wait; freed places go to the waitlist, earliest application first', async () => {
+    await openEvent({ sponsorship: { availableNow: 2 } });
+    await participant('w1'); await participant('w2');
+    for (const u of ['w1', 'w2']) await ledger.reserveAllocation(db, { eventId: EV, uid: u, actorUid: u });
+    const t = Date.now();
+    await participant('late', 'AU', { status: 'waitlisted', appliedAtMs: t + 2 });
+    await participant('early', 'NZ', { status: 'waitlisted', appliedAtMs: t + 1 });
+    const { promoteWaitlist } = await import('../../src/app/api/services/events/eventParticipants');
+    expect(await promoteWaitlist(db, { eventId: EV })).toEqual([]); // nothing free yet
+    // w1's reservation expires: the hourly job releases it and offers it to the earliest waiting agent only.
+    const a1 = (await all(COLL.allocations, (q) => q.where('uid', '==', 'w1')))[0];
+    await db.collection(COLL.allocations).doc(a1.id).update({ expiresAtMs: Date.now() - 1000 });
+    await db.collection(ledger.PLACES).doc(a1.placeId).update({ expiresAtMs: Date.now() - 1000 });
+    const { GET: maintenance } = await import('../../src/app/api/cron/events-maintenance/route');
+    const out = await (await maintenance(new Request('http://localhost/cron'))).json();
+    expect(out.results[0]).toMatchObject({ expired: 1, waitlistPromoted: 1, ledgerConsistent: true });
+    expect((await db.collection(COLL.participants).doc(`${EV}_early`).get()).data().status).toBe('approved');
+    expect((await db.collection(COLL.participants).doc(`${EV}_late`).get()).data().status).toBe('waitlisted');
+    const live = (await all(COLL.allocations, (q) => q.where('eventId', '==', EV))).filter((a) => a.status === 'reserved' && a.expiresAtMs > Date.now());
+    expect(live.map((a) => a.uid).sort()).toEqual(['early', 'w2']);
+    expect((await counter()).reserved).toBe(2); // the cap (2 available) still holds
   });
 
   it('REASSIGNMENT: the generic tool refuses an event campaign; the event console moves owner + attribution, charge stays excluded', async () => {

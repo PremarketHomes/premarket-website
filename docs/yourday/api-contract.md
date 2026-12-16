@@ -29,7 +29,7 @@ Ground rules:
       "declaredOffice": { "name": "Harcourts Example", "city": "Brisbane" }, "officeId": null,
       "verification": { "method": "email-domain|office|admin|null" }, "appliedAt": "ISO", "decidedAt": "ISO|null",
       "leadershipNameConsent": false },
-  "allocations": [ { "id": "yourday-2027_<uid>_1", "status": "reserved|redeemed|expired|released|revoked",
+  "allocations": [ { "id": "yourday-2027_<uid>_1", "uid": "<uid>", "status": "reserved|redeemed|expired|released|revoked",
       "reservedAt": "ISO", "expiresAt": "ISO", "redeemedAt": "ISO|null", "propertyId": "p_…|null" } ],
   "sponsorship": { "limit": 1, "used": 0, "reservedActive": 1, "valuePerCampaign": { "amount": 200, "currency": "AUD" }, "payable": { "amount": 0, "currency": "AUD" } },
   "campaigns": [ { "propertyId": "p_…", "address": "12 Example St, Suburb", "country": "AU", "currency": "AUD",
@@ -41,7 +41,13 @@ Ground rules:
 `{ country: 'AU'|'NZ', officeName, officeCity, mobile, acceptTerms: true, termsVersion, leadershipNameConsent: bool }`.
 Returns `{ participant }`. Error responses are `{ error, reason }`.
 
-`POST /api/events/yourday-2027/reserve`. Returns `{ allocation }`, or 409 `{ reason: 'cap-reached'|'limit-reached'|'not-approved'|'event-closed' }`.
+`POST /api/events/yourday-2027/reserve`. Returns `{ allocation }`, or an error `{ error, reason }`:
+409 `cap-reached` | `limit-reached` | `event-closed`; 403 `not-approved`; 503 `busy` (a momentary burst: try again).
+Clients should go by `reason`, not the status code.
+
+Waitlist: an approved agent who finds no free place is `waitlisted`. Freed places (expired or released reservations)
+are offered by the hourly maintenance job, or the console's `sweep`, to waitlisted agents in application order: the
+agent is approved and given the reservation in one transaction, so the place simply appears in their workspace.
 
 `POST /api/events/yourday-2027/campaigns` body: `{ requestId, allocationId, input, acceptTerms: true, agentId?, pendingPhotos? }`. `input` is the same property fields the Add Campaign wizard sends. Returns `{ propertyId, duplicate }`.
 
@@ -97,6 +103,7 @@ Region rows with fewer than `minGroup` campaigns are merged into one `suppressed
   - `{ action: 'release', allocationId }`
   - `{ action: 'reassign', allocationId, toUid }`
   - `{ action: 'extend', allocationId, hours }`
+  - `{ action: 'sweep' }`: releases expired reservations, then offers free places to the waitlist. Returns `{ expired, waitlistPromoted }`.
 - `GET /api/admin/events/yourday-2027/campaigns` returns:
   ```
   { campaigns: [ { propertyId, address, agentName, office, country, currency, status, createdAt, metrics:{views, priceOpinions, registrations}, billing:{ status:'excluded', sponsored:true, value:{amount:200,currency:'AUD'}, payable:{amount:0,currency:'AUD'} } } ] }

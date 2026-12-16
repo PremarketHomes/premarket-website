@@ -136,6 +136,33 @@ async function tryReserveOrWaitlist(db, { eventId, uid, actorUid, actorRole, now
   }
 }
 
+/**
+ * Offers freed places to the waitlist, earliest application first: each waitlisted agent in turn gets a reservation
+ * (through the same ledger, so the cap still holds) and becomes 'approved'. Stops at the first "no place left".
+ * Run by the hourly maintenance job after expired reservations are released, and by the admin console's "sweep".
+ * Returns the uids given a place.
+ */
+export async function promoteWaitlist(db, { eventId, nowMs = Date.now(), max = 25 }) {
+  const config = await loadEvent(db, eventId);
+  if (config.status !== 'open') return [];
+  const snap = await db.collection(COLL.participants).where('eventId', '==', eventId).where('status', '==', 'waitlisted').get();
+  const queue = snap.docs.map((d) => d.data()).sort((a, b) => (a.appliedAtMs || 0) - (b.appliedAtMs || 0)).slice(0, max);
+  const promoted = [];
+  for (const p of queue) {
+    try {
+      // Reserves AND approves in one transaction (the participant is never approved without a place).
+      await reserveAllocation(db, { eventId, uid: p.uid, actorUid: 'system', actorRole: 'system', nowMs, fromWaitlist: true });
+    } catch (e) {
+      if (e instanceof EventError && (e.reason === 'cap-reached' || e.reason === 'busy')) break;
+      if (!(e instanceof EventError && e.reason === 'limit-reached')) throw e;
+      // Already holds a place (e.g. given one by an admin): just approve.
+      await setParticipantStatus(db, { eventId, uid: p.uid, status: 'approved', actorUid: 'system', actorRole: 'system', note: 'place-available', nowMs });
+    }
+    promoted.push(p.uid);
+  }
+  return promoted;
+}
+
 async function setParticipantStatus(db, { eventId, uid, status, actorUid, actorRole, note = null, nowMs = Date.now() }) {
   const ref = db.collection(COLL.participants).doc(participantDocId(eventId, uid));
   return db.runTransaction(async (tx) => {

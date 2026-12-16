@@ -5,7 +5,8 @@ import { eventsEnabled } from '../../services/environmentGuard';
 import { EVENTS } from '../../../utils/events/yourday';
 import { eventDefinition, loadEvent, COLL } from '../../services/events/eventStore';
 import { sweepExpired, reconcileLedger } from '../../services/events/eventLedger';
-import { sendEventEmailOnce } from '../../services/events/eventEmails';
+import { sendEventEmailOnce, queueEventEmail } from '../../services/events/eventEmails';
+import { promoteWaitlist } from '../../services/events/eventParticipants';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,9 @@ export async function GET(request) {
       if (config.status === 'draft' || config.status === 'archived') { results.push({ eventId, skipped: config.status }); continue; }
       const nowMs = Date.now();
       const swept = await sweepExpired(adminDb, eventId, { nowMs });
+      // Places freed by expiry (or by an admin) go to the waitlist, earliest application first.
+      const promoted = await promoteWaitlist(adminDb, { eventId, nowMs });
+      for (const uid of promoted) queueEventEmail({ eventId, type: 'allocationConfirmed', uid, key: `waitlist_${uid}` });
       let reminders = 0;
       if (config.notifications?.reservationExpiring === true) {
         const due = await adminDb.collection(COLL.allocations).where('eventId', '==', eventId).where('status', '==', 'reserved')
@@ -41,7 +45,7 @@ export async function GET(request) {
       }
       const ledger = await reconcileLedger(adminDb, eventId);
       if (!ledger.consistent) console.error('event ledger mismatch', eventId, JSON.stringify(ledger));
-      results.push({ eventId, expired: swept.expired, reminders, ledgerConsistent: ledger.consistent });
+      results.push({ eventId, expired: swept.expired, waitlistPromoted: promoted.length, reminders, ledgerConsistent: ledger.consistent });
     } catch (err) {
       console.error('events maintenance error:', eventId, err?.message);
       results.push({ eventId, error: 'failed' });
