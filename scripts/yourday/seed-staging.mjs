@@ -149,6 +149,23 @@ export function activityFor({ propertyId, price, enrolledMs, untilMs, seed, stro
 
 /* ───────────────────────────── run ───────────────────────────── */
 
+// Plain batched writes, committed in order. Firestore's BulkWriter is not used: its rate limiter intermittently throws
+// "Request time should not be before the last token refill time" and stops the run part-way.
+function batchedWriter(db, size = 400) {
+  const ops = [];
+  return {
+    set: (ref, data, opts) => { ops.push((b) => (opts ? b.set(ref, data, opts) : b.set(ref, data))); },
+    delete: (ref) => { ops.push((b) => b.delete(ref)); },
+    async close() {
+      for (let i = 0; i < ops.length; i += size) {
+        const b = db.batch();
+        ops.slice(i, i + size).forEach((op) => op(b));
+        await b.commit();
+      }
+    },
+  };
+}
+
 function parseArgs(argv) {
   const out = { project: null, execute: false, remove: false, logins: null, origin: 'https://premarket-yourday-staging.vercel.app' };
   for (let i = 0; i < argv.length; i++) {
@@ -234,7 +251,8 @@ async function main() {
         : agentDoc({ ...d, mobile: d.country === 'NZ' ? '+64211234567' : '+61411222333' });
     const pw = await ensureUser({ uid: d.uid, email, firstName: d.firstName, lastName: d.lastName, doc });
     logins.push(`${email.padEnd(48)} ${pw || '(unchanged: already existed)'}    ${d.note}`);
-    if (d.role === 'leadership') await grantLeadership(db, { eventId: EVENT_ID, email, countries: d.countries, namedAgentReporting: false, actorUid: 'yd_demo_admin' });
+    // Only the AU + NZ demo account may see consenting agents' names, so the demo shows both modes.
+    if (d.role === 'leadership') await grantLeadership(db, { eventId: EVENT_ID, email, countries: d.countries, namedAgentReporting: d.uid === 'yd_lead_all', actorUid: 'yd_demo_admin' });
   }
 
   // 3. Agents through the real journey. Redeemed campaigns are dated in the past (enrolment time), so the weekly
@@ -247,7 +265,15 @@ async function main() {
     if (!p.tag) await ensureUser({ uid: p.uid, email: p.email, firstName: p.firstName, lastName: p.lastName, doc: agentDoc(p) });
     if (p.state === 'none') continue;
     const t0 = p.state === 'redeemed' ? nowMs - p.daysAgo * DAY - 3 * 3600000 : nowMs;
-    await applyToEvent(db, { eventId: EVENT_ID, uid: p.uid, nowMs: t0, input: { country: p.country, officeName: `Demo Office ${p.area[1]} (synthetic)`, officeCity: p.area[1], mobile: p.mobile, acceptTerms: true, termsVersion: YOURDAY.termsVersion } });
+    // About a third of agents (and the "results" demo agent) tick "leadership may see my name", so the named-agent
+    // section has something to show for a leadership account that is allowed to see it.
+    const nameConsent = p.strong === true || n % 3 === 0;
+    await applyToEvent(db, { eventId: EVENT_ID, uid: p.uid, nowMs: t0, input: { country: p.country, officeName: `Demo Office ${p.area[1]} (synthetic)`, officeCity: p.area[1], mobile: p.mobile, acceptTerms: true, termsVersion: YOURDAY.termsVersion, leadershipNameConsent: nameConsent } });
+    // The service stamps appliedAt with the server clock; date it at the recorded (backdated) application time like the
+    // rest. Read from the record, so a re-run keeps the first run's date.
+    const partRef = db.collection(COLL.participants).doc(`${EVENT_ID}_${p.uid}`);
+    const appliedAtMs = (await partRef.get()).data()?.appliedAtMs;
+    if (Number.isFinite(appliedAtMs)) await partRef.update({ appliedAt: Timestamp.fromMillis(appliedAtMs) });
     if (p.state === 'applied') continue;
     const part = (await db.collection(COLL.participants).doc(`${EVENT_ID}_${p.uid}`).get()).data();
     if (p.state === 'declined') { if (part.status !== 'declined') await decideParticipant(db, { eventId: EVENT_ID, uid: p.uid, action: 'decline', actorUid: 'yd_demo_admin', nowMs: t0, autoReserve: false }); continue; }
@@ -263,7 +289,7 @@ async function main() {
   }
 
   // 4. Campaigns go live (as their agents would), tagged; one is hidden by its agent (shown, but not counted).
-  const writer = db.bulkWriter();
+  const writer = batchedWriter(db);
   let views = 0; let opinions = 0; let registrations = 0;
   created.forEach((c, i) => {
     const hidden = i === 7;
@@ -303,7 +329,7 @@ async function removeAll({ db, auth }) {
     (await db.collection(c).where('eventId', '==', EVENT_ID).get()).docs.forEach((d) => refs.push(d.ref));
   }
   refs.push(db.collection(COLL.events).doc(EVENT_ID));
-  const writer = db.bulkWriter();
+  const writer = batchedWriter(db);
   refs.forEach((r) => writer.delete(r));
   await writer.close();
   const uids = [...buildCast().map((c) => c.uid), ...DEMO_LOGINS.map((d) => d.uid)];

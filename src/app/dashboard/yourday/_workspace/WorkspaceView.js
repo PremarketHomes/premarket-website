@@ -365,6 +365,11 @@ function CampaignCard({ c }) {
             <span className="min-w-0 break-words">{c.address || 'Address not available'}</span>
           </h3>
           {created && <p className="mt-1 pl-[1.375rem] text-sm text-slate-600">Created {created}</p>}
+          {c.status === 'hidden' && (
+            <p className="mt-3 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900" data-testid="campaign-private-hint">
+              {st.hint}.
+            </p>
+          )}
           <dl className="mt-5 grid grid-cols-3 divide-x divide-slate-200 rounded-2xl bg-slate-50 py-3.5" data-testid="campaign-metrics">
             {CAMPAIGN_METRICS.map(({ key, label }) => (
               // Label first in the DOM (dt before dd), figure shown on top; justify-end keeps every figure on one line

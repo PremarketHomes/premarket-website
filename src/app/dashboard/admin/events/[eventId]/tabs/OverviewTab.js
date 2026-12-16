@@ -63,7 +63,7 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
         <Counter name="Redeemed" value={counters.redeemed} hint="Sponsored campaigns created" strong />
         <Counter name="Reserved" value={counters.reserved} hint="Held, not yet used" />
         <Counter name="Remaining" value={counters.remaining} hint="Not reserved or redeemed" />
-        <Counter name="Available now" value={counters.availableNow} hint="Places released so far" />
+        <Counter name="Release limit" value={counters.availableNow} hint="How many of the cap can be booked at the moment (a setting)" />
       </div>
 
       <section className={`${card} p-5`}>

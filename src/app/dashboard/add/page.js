@@ -1329,16 +1329,17 @@ function AddPropertyInner() {
                 <p className="text-[15px] text-stone-500 mb-8">Give us a ballpark figure.</p>
 
                 <div className="relative">
-                  <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-6 h-6 text-stone-400" />
+                  {/* New Zealand prices already read "NZ$…", so no separate dollar sign there. */}
+                  {country !== 'NZ' && <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-6 h-6 text-stone-400" />}
                   <input
                     type="text"
-                    placeholder="750,000"
+                    placeholder={country === 'NZ' ? 'NZ$750,000' : '750,000'}
                     value={formattedPrice}
                     onChange={(e) => {
                       const numeric = (e.target.value || '').replace(/\D/g, '');
                       setPriceRaw(numeric);
                     }}
-                    className="w-full pl-12 pr-4 py-4 rounded-md border border-stone-300 bg-white focus:border-[#e38100] focus:ring-1 focus:ring-[#e38100]/30 outline-none transition-colors text-stone-900 text-2xl font-semibold"
+                    className={`w-full ${country === 'NZ' ? 'pl-4' : 'pl-12'} pr-4 py-4 rounded-md border border-stone-300 bg-white focus:border-[#e38100] focus:ring-1 focus:ring-[#e38100]/30 outline-none transition-colors text-stone-900 text-2xl font-semibold`}
                   />
                 </div>
               </div>

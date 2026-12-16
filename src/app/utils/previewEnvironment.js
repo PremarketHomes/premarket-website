@@ -17,5 +17,14 @@
  */
 export function isPreviewDeployment() {
   if (typeof window === 'undefined') return false;
+  // An ISOLATED staging build (its own Firebase project, never the live one) saves buyer activity normally: both must
+  // hold, so a preview of the live project can never be mistaken for staging.
+  if (isIsolatedStagingBuild()) return false;
   return window.location.hostname.endsWith('.vercel.app');
+}
+
+/** Built for isolated staging: staging flag set AND a Firebase project other than the live one (build-time values). */
+export function isIsolatedStagingBuild() {
+  const project = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'premarket-homes';
+  return process.env.NEXT_PUBLIC_PREMARKET_STAGING === '1' && project !== 'premarket-homes';
 }

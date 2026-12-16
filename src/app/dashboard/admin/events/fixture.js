@@ -118,8 +118,8 @@ export function adminFixture() {
       },
       eligibility: { emailDomains: [DOMAIN], autoApproveVerified: false, includeOfficeIds: [], excludeOfficeIds: [] },
       notifications: {
-        applicationReceived: false, applicationApproved: false, applicationDeclined: false, applicationWaitlisted: false,
-        reservationConfirmed: false, reservationExpiring: false, campaignCreated: false, leadershipInvitation: false,
+        // The five types the server knows (EVENT_EMAIL_TYPES in api/services/events/eventStore.js).
+        applicationReceived: false, applicationApproved: false, allocationConfirmed: false, reservationExpiring: false, campaignActivated: false,
       },
       dates: { placeholder: true, AU: { registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' }, NZ: { registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' } },
       termsVersion: 'yourday-2027-draft-1',
@@ -162,12 +162,11 @@ export function adminFixture() {
 
   const outbox = {
     emails: [
-      ...participants.filter((p) => p.decidedAt && p.status !== 'removed').slice(-6).map((p, i) => ({
+      ...participants.filter((p) => p.decidedAt && p.status === 'approved').slice(-6).map((p, i) => ({
         id: `out_${pad(i + 1)}`, at: p.decidedAt, to: p.email,
-        subject: p.status === 'approved' ? "You're approved for Harcourts Your Day 2027" : p.status === 'waitlisted' ? "You're on the Your Day 2027 waitlist" : 'Your Your Day 2027 application',
-        type: p.status === 'approved' ? 'applicationApproved' : p.status === 'waitlisted' ? 'applicationWaitlisted' : 'applicationDeclined', suppressed: true,
+        subject: "You're approved for Harcourts Your Day 2027",
+        type: 'applicationApproved', suppressed: true,
       })),
-      { id: 'out_07', at: at(15, 12, 5), to: 'leader.au@sample-office.example', subject: 'Your invitation to Your Day 2027 leadership reporting', type: 'leadershipInvitation', suppressed: true },
     ].sort((a, b) => (a.at < b.at ? 1 : -1)),
   };
 

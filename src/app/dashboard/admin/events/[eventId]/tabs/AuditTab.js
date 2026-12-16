@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import { fmtDateTime, Panel, Loading, LoadError, Empty, useLoad } from '../../ui';
 
 const LIMIT = 200;
+// The server sends text; anything else (an older server, an unexpected shape) is shown as JSON rather than crashing.
+const asText = (v) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v));
 
 export default function AuditTab({ api }) {
   const { data, error, loading, reload } = useLoad(() => api.audit(LIMIT), [api]);
@@ -32,12 +34,12 @@ export default function AuditTab({ api }) {
               <span aria-hidden="true" className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full bg-white border-2 border-orange-400" />
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                 <span className="font-mono text-xs text-slate-900 bg-slate-100 rounded px-1.5 py-0.5">{e.action}</span>
-                <span className="text-sm text-slate-700 break-all">{e.target}</span>
+                <span className="text-sm text-slate-700 break-all">{asText(e.target)}</span>
                 <time dateTime={e.at} className="text-xs text-slate-500 ml-auto whitespace-nowrap">{fmtDateTime(e.at)}</time>
               </div>
               <p className="mt-1 text-xs text-slate-500">
                 {e.actorName || 'Unknown'}{e.actorRole ? ` (${e.actorRole})` : ''}
-                {e.detail ? <span className="text-slate-700"> · {e.detail}</span> : null}
+                {e.detail ? <span className="text-slate-700"> · {asText(e.detail)}</span> : null}
               </p>
             </li>
           ))}

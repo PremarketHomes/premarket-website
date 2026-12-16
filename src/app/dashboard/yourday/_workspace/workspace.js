@@ -269,7 +269,8 @@ export const fmtCount = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleStrin
 /** Campaign status pill. */
 export const CAMPAIGN_STATUS = Object.freeze({
   live: { label: 'Live', hint: 'Visible to buyers', className: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20' },
-  hidden: { label: 'Hidden', hint: 'Not visible to buyers', className: 'bg-slate-100 text-slate-700 ring-slate-500/20' },
+  // The app calls this "Private" (the pill on the campaign page): not listed publicly yet. The agent makes it Public there.
+  hidden: { label: 'Private', hint: 'Not listed yet: open the campaign and switch Private to Public when you’re ready', className: 'bg-slate-100 text-slate-700 ring-slate-500/20' },
   sold: { label: 'Sold', hint: 'Marked as sold', className: 'bg-sky-50 text-sky-800 ring-sky-600/20' },
   archived: { label: 'Archived', hint: 'Archived', className: 'bg-slate-100 text-slate-700 ring-slate-500/20' },
 });

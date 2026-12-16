@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, LabelList,
 } from 'recharts';
-import { NAVY, fmtInt, fmtTick, fmtDay, fmtWeek, fmtPct } from './format';
+import { NAVY, fmtInt, fmtTick, fmtDay, fmtWeek, wholePercents } from './format';
 
 // Chart chrome (light surface). Text never wears a series colour; marks do.
 const INK_2 = '#5b6676'; // secondary ink: axis ticks, legends, captions
@@ -253,6 +253,7 @@ export function WeeklyPerformance({ weekly }) {
 /** Five ordered buckets as horizontal bars on one baseline, each labelled with its name and share. */
 export function SentimentDistribution({ distribution, currency }) {
   const max = Math.max(0.0001, ...distribution.map((d) => d.share || 0));
+  const labels = wholePercents(distribution.map((d) => d.share));
   return (
     <ul className="space-y-2" aria-label={`Distribution of campaign-level gaps, ${currency}`}>
       {distribution.map((d, i) => (
@@ -264,7 +265,7 @@ export function SentimentDistribution({ distribution, currency }) {
               style={{ width: `${Math.max(d.share > 0 ? 1.5 : 0, (d.share / max) * 100)}%`, background: SENTIMENT_COLOURS[i] || SENTIMENT_COLOURS[2] }}
             />
           </span>
-          <span className="text-right font-semibold text-[#0b1b33] tabular-nums">{fmtPct(d.share, 0)}</span>
+          <span className="text-right font-semibold text-[#0b1b33] tabular-nums">{Number.isFinite(d.share) ? `${labels[i]}%` : '–'}</span>
         </li>
       ))}
     </ul>

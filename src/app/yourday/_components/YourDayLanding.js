@@ -138,8 +138,8 @@ export default function YourDayLanding() {
                   {places.live && <span className="absolute inline-flex h-full w-full rounded-full bg-(--yd-blue) opacity-60 motion-safe:animate-ping" />}
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-(--yd-blue)" />
                 </span>
-                {statusPill && <span className="font-semibold text-white">{statusPill}</span>}
-                {statusPill && <span aria-hidden="true" className="text-white/40">·</span>}
+                {/* The separator stays with the status, so a wrapped line never starts or ends with a lone "·". */}
+                {statusPill && <span className="whitespace-nowrap"><span className="font-semibold text-white">{statusPill}</span><span aria-hidden="true" className="ml-3 text-white/40 max-sm:hidden">·</span></span>}
                 <span>{places.text}</span>
               </p>
             </div>

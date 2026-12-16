@@ -272,7 +272,7 @@ export function buildLeadershipPayload({ config, campaigns, participants, places
       'Price opinions are genuine buyer opinions with a price; registrations are counted separately and are never linked to a price.',
       'Opinions Premarket has excluded (for example tests) or placed on hold are not counted.',
       `Regions with fewer than ${MIN_GROUP} campaigns are combined so no single property can be identified.`,
-      `Engagement rate = price opinions ÷ views. Weeks start on Monday (${timezone}).`,
+      `Engagement rate = price opinions ÷ views. Weeks start on Monday (${timezone === 'Pacific/Auckland' ? 'New Zealand' : 'Sydney'} time).`,
       'The sponsorship cap of 100 campaigns is shared by Australia and New Zealand.',
       ...(selection.selected === 'ALL' ? [] : ['Places remaining are for the whole event (both countries).']),
     ],

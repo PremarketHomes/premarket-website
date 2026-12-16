@@ -66,7 +66,10 @@ import {
   Download,
 } from 'lucide-react';
 import { formatPrice, formatDate, formatReportDay } from '../../../utils/formatters';
-import { reportDayDate, reportDayLabelZone } from '../../../utils/campaignCountry';
+import { reportDayDate, reportDayLabelZone, labelCurrency, currencyForCountry } from '../../../utils/campaignCountry';
+
+// A price in the campaign's own currency: "$1,250,000" for Australia (unchanged), "NZ$1,250,000" for New Zealand.
+const money = (value, country) => labelCurrency(formatPrice(value), currencyForCountry(country));
 import { ReportSkeleton } from '../../components/PageSkeletons';
 import { exclusionNotice } from '../../../utils/opinionExclusion';
 import { useCampaignLink, campaignLink, displayLink } from '../../../utils/useShortLinks';
@@ -90,11 +93,11 @@ function EngagementCard({ label, value, icon: Icon }) {
 }
 
 // --- Median Price Card ---
-function MedianCard({ label, value }) {
+function MedianCard({ label, value, country }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="text-xs font-medium text-slate-500 mb-1">{label}</div>
-      <div className="text-lg font-bold text-slate-900">{value ? formatPrice(value) : '--'}</div>
+      <div className="text-lg font-bold text-slate-900">{value ? money(value, country) : '--'}</div>
     </div>
   );
 }
@@ -189,7 +192,7 @@ function MediaGallery({ images, videoUrl }) {
 }
 
 // --- Price Distribution Bar ---
-function PriceDistribution({ opinions }) {
+function PriceDistribution({ opinions, country }) {
   const amounts = opinions
     .map(o => parseFloat(o.offerAmount) || 0)
     .filter(a => a > 0)
@@ -225,7 +228,7 @@ function PriceDistribution({ opinions }) {
           return (
             <div key={i} className="flex items-center gap-3">
               <span className="text-xs text-slate-500 w-32 text-right shrink-0">
-                {formatPrice(bucketMin)} - {formatPrice(bucketMax)}
+                {money(bucketMin, country)} - {money(bucketMax, country)}
               </span>
               <div className="flex-1 h-6 bg-slate-100 rounded-full overflow-hidden">
                 <motion.div
@@ -386,7 +389,7 @@ function PriceTimeline({ weekly, country }) {
           <g key={i}>
             <line x1={pad.left} y1={l.y} x2={W - pad.right} y2={l.y} stroke="#F1F5F9" strokeWidth="1" />
             <text x={pad.left - 8} y={l.y + 4} textAnchor="end" fill="#94A3B8" fontSize="10">
-              {formatPrice(l.val)}
+              {money(l.val, country)}
             </text>
           </g>
         ))}
@@ -464,11 +467,12 @@ function fmtTimeframe(timeframe) {
   return map[timeframe] || null;
 }
 
-function fmtBudget(val) {
+function fmtBudget(val, country) {
   if (!val) return null;
-  if (val >= 1000000) return `$${(val / 1000000).toFixed(val % 1000000 === 0 ? 0 : 1)}M`;
-  if (val >= 1000) return `$${Math.round(val / 1000)}K`;
-  return formatPrice(val);
+  const cur = currencyForCountry(country);
+  if (val >= 1000000) return labelCurrency(`$${(val / 1000000).toFixed(val % 1000000 === 0 ? 0 : 1)}M`, cur);
+  if (val >= 1000) return labelCurrency(`$${Math.round(val / 1000)}K`, cur);
+  return money(val, country);
 }
 
 // --- Opinions Table ---
@@ -647,7 +651,7 @@ function OpinionsTable({ registrations = [], priceOpinions = [], highlightId, co
                   {(op.minBudget || op.maxBudget) && (
                     <div>
                       <span className="text-slate-400">Budget Range</span>
-                      <p className="font-semibold text-slate-700">{fmtBudget(op.minBudget) || 'Any'} – {fmtBudget(op.maxBudget) || 'Any'}</p>
+                      <p className="font-semibold text-slate-700">{fmtBudget(op.minBudget, country) || 'Any'} – {fmtBudget(op.maxBudget, country) || 'Any'}</p>
                     </div>
                   )}
                 </div>
@@ -682,7 +686,7 @@ function OpinionsTable({ registrations = [], priceOpinions = [], highlightId, co
                   {anonymousOpinions.map((op, i) => (
                     <tr key={i} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
                       <td className="px-4 py-3 text-slate-700 font-semibold">
-                        {formatPrice(op.offerAmount)}
+                        {money(op.offerAmount, country)}
                       </td>
                     </tr>
                   ))}
@@ -1339,7 +1343,7 @@ export default function PropertyReportPage() {
                 {property.title || property.formattedAddress || property.address || 'Property'}
               </h2>
               <p className="text-sm text-slate-500 mb-3">{property.formattedAddress || property.address}</p>
-              <p className="text-2xl font-bold text-slate-900 mb-4">{formatPrice(property.price)}</p>
+              <p className="text-2xl font-bold text-slate-900 mb-4">{money(property.price, property?.country)}</p>
             </div>
 
             <div className="flex items-center gap-4 text-sm text-slate-600">
@@ -1392,7 +1396,7 @@ export default function PropertyReportPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <p className="text-sm text-slate-500 mb-1">Listing Price</p>
-                  <p className="text-2xl font-bold text-slate-900">{formatPrice(listingPrice)}</p>
+                  <p className="text-2xl font-bold text-slate-900">{money(listingPrice, property?.country)}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-sm text-slate-500 mb-1">vs Median Opinion</p>
@@ -1404,16 +1408,16 @@ export default function PropertyReportPage() {
                 </div>
                 <div className="text-right">
                   <p className="text-sm text-slate-500 mb-1">Combined Median</p>
-                  <p className="text-2xl font-bold text-slate-900">{formatPrice(combinedMedian)}</p>
+                  <p className="text-2xl font-bold text-slate-900">{money(combinedMedian, property?.country)}</p>
                 </div>
               </div>
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-            <MedianCard label="Serious Buyer Median" value={summary.seriousMedian} />
-            <MedianCard label="Passive Buyer Median" value={summary.passiveMedian} />
-            <MedianCard label="Combined Median" value={combinedMedian} />
+            <MedianCard label="Serious Buyer Median" value={summary.seriousMedian} country={property?.country} />
+            <MedianCard label="Passive Buyer Median" value={summary.passiveMedian} country={property?.country} />
+            <MedianCard label="Combined Median" value={combinedMedian} country={property?.country} />
           </div>
           {summary.serious > 0 && !summary.seriousMedian && (
             <p className="text-xs text-slate-400 -mt-2 mb-4">
@@ -1426,14 +1430,14 @@ export default function PropertyReportPage() {
             <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
               <div>
                 <p className="text-xs text-slate-500">Lowest Opinion</p>
-                <p className="text-sm font-bold text-slate-900">{formatPrice(summary.priceMin)}</p>
+                <p className="text-sm font-bold text-slate-900">{money(summary.priceMin, property?.country)}</p>
               </div>
               <div className="flex-1 mx-4 h-2 bg-slate-100 rounded-full overflow-hidden">
                 <div className="h-full bg-gradient-to-r from-slate-300 via-slate-500 to-slate-800 rounded-full" />
               </div>
               <div className="text-right">
                 <p className="text-xs text-slate-500">Highest Opinion</p>
-                <p className="text-sm font-bold text-slate-900">{formatPrice(summary.priceMax)}</p>
+                <p className="text-sm font-bold text-slate-900">{money(summary.priceMax, property?.country)}</p>
               </div>
             </div>
           )}
@@ -1441,7 +1445,7 @@ export default function PropertyReportPage() {
 
         {/* Price Distribution + Buyer Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <PriceDistribution opinions={priceOpinions} />
+          <PriceDistribution opinions={priceOpinions} country={property?.country} />
           <BuyerBreakdown summary={summary} />
         </div>
 
@@ -1459,7 +1463,7 @@ export default function PropertyReportPage() {
               <div>
                 <p className="text-sm font-semibold text-slate-900 mb-1">This property is marked as sold</p>
                 <p className="text-xs text-slate-500">
-                  {property.soldPrice ? `Sold for ${formatPrice(property.soldPrice)}` : 'Sold price not recorded'}
+                  {property.soldPrice ? `Sold for ${money(property.soldPrice, property?.country)}` : 'Sold price not recorded'}
                   {property.soldAt ? ` · ${formatDate(property.soldAt)}` : ''}
                 </p>
               </div>

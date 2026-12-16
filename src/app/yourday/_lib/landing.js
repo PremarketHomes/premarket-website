@@ -254,6 +254,7 @@ export const STATUS_COPY = Object.freeze({
     tone: 'info',
     title: 'Registration received',
     body: 'Thank you. We’re checking your details against your Harcourts office. You’ll hear from us once your registration has been reviewed.',
+    cta: { href: AGENT_DASHBOARD_PATH, label: 'Go to my Your Day dashboard' },
   },
   approved: {
     tone: 'success',

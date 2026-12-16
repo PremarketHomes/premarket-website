@@ -16,6 +16,22 @@ export const fmtTick = (n) => {
   return Math.abs(n) >= 10000 ? `${Math.round(n / 1000)}K` : n.toLocaleString('en-AU');
 };
 
+/**
+ * Whole-number percentages for shares of one total (0..1 each) that add up to exactly 100, by largest remainder, so a
+ * distribution never reads 101% or 99%. Shares that don't sum to 1 (nothing counted yet) are rounded one by one.
+ */
+export function wholePercents(shares) {
+  const vals = shares.map((s) => (Number.isFinite(s) ? s * 100 : 0));
+  const total = vals.reduce((a, b) => a + b, 0);
+  if (Math.abs(total - 100) > 0.5) return vals.map((v) => Math.round(v));
+  const floors = vals.map(Math.floor);
+  let short = 100 - floors.reduce((a, b) => a + b, 0);
+  vals.map((v, i) => [v - floors[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => {
+    if (short > 0) { floors[i] += 1; short -= 1; }
+  });
+  return floors;
+}
+
 /** A 0..1 ratio as a percentage. */
 export function fmtPct(ratio, digits = 1) {
   if (!Number.isFinite(ratio)) return '–';
@@ -62,7 +78,8 @@ export function fmtStamp(iso, timezone) {
   }
 }
 
-export const tzLabel = (tz) => (tz || 'Australia/Sydney').replace(/_/g, ' ');
+const TZ_NAMES = { 'Australia/Sydney': 'Sydney', 'Pacific/Auckland': 'New Zealand' };
+export const tzLabel = (tz) => TZ_NAMES[tz || 'Australia/Sydney'] || (tz || '').replace(/_/g, ' ');
 
 export const COUNTRY_NAME = { AU: 'Australia', NZ: 'New Zealand' };
 export const countryName = (c) => COUNTRY_NAME[c] || c;

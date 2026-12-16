@@ -142,18 +142,44 @@ export async function listAudit(db, eventId, { limit = 200 } = {}) {
   eventDefinition(eventId);
   const snap = await db.collection(COLL.audit).where('eventId', '==', eventId).orderBy('at', 'desc').limit(Math.min(500, Math.max(1, limit))).get();
   const entries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const users = await usersById(db, entries.map((e) => e.actorUid).filter((u) => u && !['auto', 'system'].includes(u)));
+  const isPerson = (u) => u && !['auto', 'system'].includes(u);
+  const users = await usersById(db, [...entries.map((e) => e.actorUid), ...entries.map((e) => e.target?.uid), ...entries.map((e) => e.target?.toUid)].filter(isPerson));
   return {
     entries: entries.map((e) => ({
       id: e.id,
       at: toIso(e.at),
       action: e.action,
-      actorName: ['auto', 'system'].includes(e.actorUid) ? 'System' : nameOf(users.get(e.actorUid)),
+      actorName: isPerson(e.actorUid) ? nameOf(users.get(e.actorUid)) : 'System',
       actorRole: e.actorRole || null,
-      target: e.target || null,
-      detail: e.detail || null,
+      // Plain text (the stored target / detail are objects).
+      target: auditTargetText(e.target, users),
+      detail: auditDetailText(e.detail),
     })),
   };
+}
+
+function auditTargetText(target, users) {
+  if (target == null) return null;
+  if (typeof target !== 'object') return String(target);
+  const parts = [];
+  const who = (uid) => (users.has(uid) ? nameOf(users.get(uid)) : uid);
+  if (target.uid) parts.push(who(target.uid));
+  if (target.toUid) parts.push(`to ${who(target.toUid)}`);
+  if (target.propertyId) parts.push(`campaign ${target.propertyId}`);
+  if (target.placeId) parts.push(`place ${String(target.placeId).split('_').pop()}`);
+  else if (target.allocationId) parts.push(`allocation ${target.allocationId}`);
+  if (!parts.length && target.eventId) parts.push(target.eventId);
+  return parts.join(' · ') || null;
+}
+
+function auditDetailText(detail) {
+  if (detail == null) return null;
+  if (typeof detail !== 'object') return String(detail);
+  const text = Object.entries(detail)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    .join(', ');
+  return text.length > 300 ? `${text.slice(0, 297)}…` : (text || null);
 }
 
 const intOrNull = (v, min, max) => {

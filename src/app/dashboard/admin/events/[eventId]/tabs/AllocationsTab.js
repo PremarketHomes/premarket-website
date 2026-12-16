@@ -109,8 +109,8 @@ export default function AllocationsTab({ api, onChanged }) {
               { key: 'redeemedAt', label: 'Redeemed', render: (r) => <span className="text-xs text-slate-600 whitespace-nowrap">{fmtDateTime(r.redeemedAt)}</span> },
               { key: 'propertyId', label: 'Campaign', render: (r) => (r.propertyId ? <span className="text-xs font-mono text-slate-600">{r.propertyId}</span> : <span className="text-xs text-slate-400">None yet</span>) },
               {
-                key: 'actions', label: 'Actions', className: 'whitespace-nowrap', render: (r) => (r.status === 'reserved' ? (
-                  <div className="flex gap-1.5">
+                key: 'actions', label: 'Actions', render: (r) => (r.status === 'reserved' ? (
+                  <div className="flex flex-wrap gap-1.5 max-w-[12rem]">
                     <button type="button" disabled={!!pending} onClick={() => open('extend', r)} className={btn.small}>Extend</button>
                     <button type="button" disabled={!!pending} onClick={() => open('reassign', r)} className={btn.small}>Reassign</button>
                     <button type="button" disabled={!!pending} onClick={() => open('release', r)} className={btn.smallDanger}>Release</button>

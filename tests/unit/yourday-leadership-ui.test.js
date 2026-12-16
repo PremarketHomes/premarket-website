@@ -20,7 +20,7 @@ const { leadershipFixture } = await import('../../src/app/dashboard/yourday/lead
 const { default: LeadershipIntelligenceView, countryOptions } = await import('../../src/app/dashboard/yourday/leadership/LeadershipIntelligenceView');
 const { default: YourDayLeadershipClient } = await import('../../src/app/dashboard/yourday/leadership/YourDayLeadershipClient');
 const { formatMoney, YOURDAY } = await import('../../src/app/utils/events/yourday');
-const { fmtGap, fmtPct } = await import('../../src/app/dashboard/yourday/leadership/format');
+const { fmtGap, fmtPct, wholePercents } = await import('../../src/app/dashboard/yourday/leadership/format');
 
 afterEach(() => cleanup());
 beforeEach(() => { mocks.authFetch.mockReset(); mocks.replace.mockReset(); });
@@ -146,6 +146,15 @@ describe('money is always shown in its own currency', () => {
     expect(fmtGap(-3.4)).toBe('−3.4%');
     expect(fmtGap(2)).toBe('+2.0%');
     expect(fmtPct(0.0891)).toBe('8.9%');
+  });
+
+  it('shows a price-gap distribution as whole percentages that add up to exactly 100', () => {
+    // 1/3, 1/3, 1/3 would round to 33+33+33 = 99; 0.125 ×4 + 0.5 to 13×4 + 50 = 102.
+    expect(wholePercents([1 / 3, 1 / 3, 1 / 3, 0, 0])).toEqual([34, 33, 33, 0, 0]);
+    expect(wholePercents([0.125, 0.125, 0.125, 0.125, 0.5]).reduce((a, b) => a + b, 0)).toBe(100);
+    const realistic = wholePercents([0.115, 0.269, 0.385, 0.154, 0.077]);
+    expect(realistic.reduce((a, b) => a + b, 0)).toBe(100);
+    expect(wholePercents([0, 0, 0, 0, 0])).toEqual([0, 0, 0, 0, 0]);
   });
 });
 

@@ -24,7 +24,7 @@ export const ACTIONS_FOR = {
 };
 
 const ACTION_COPY = {
-  approve: { label: 'Approve', title: 'Approve this agent?', body: 'They will be able to reserve a sponsored place while the event is open and places are available.', variant: 'primary', done: 'Agent approved.' },
+  approve: { label: 'Approve', title: 'Approve this agent?', body: 'A sponsored place is reserved for them straight away if one is free (the reservation clock starts now), or they join the waitlist. They see it in their Your Day workspace.', variant: 'primary', done: 'Agent approved.' },
   waitlist: { label: 'Waitlist', title: 'Move to the waitlist?', body: 'They stay eligible and can be approved later.', variant: 'primary', done: 'Agent waitlisted.' },
   decline: { label: 'Decline', title: 'Decline this application?', body: 'They will not be able to reserve a sponsored place.', variant: 'danger', done: 'Application declined.' },
   remove: { label: 'Remove', title: 'Remove this agent from the event?', body: 'Any active reservation they hold is released. Sponsored campaigns they already created stay live and sponsored.', variant: 'danger', done: 'Agent removed.' },
@@ -101,8 +101,8 @@ export default function ApplicationsTab({ api, onChanged, initialStatus = '' }) 
               },
               { key: 'dates', label: 'Applied / decided', render: (p) => <div className="text-xs text-slate-600 whitespace-nowrap"><p>{fmtDateTime(p.appliedAt)}</p><p className="text-slate-400">{p.decidedAt ? fmtDateTime(p.decidedAt) : 'Not decided'}</p></div> },
               {
-                key: 'actions', label: 'Actions', className: 'whitespace-nowrap', render: (p) => (
-                  <div className="flex gap-1.5">
+                key: 'actions', label: 'Actions', render: (p) => (
+                  <div className="flex flex-wrap gap-1.5 max-w-[11.5rem]">
                     {(ACTIONS_FOR[p.status] || []).map((a) => (
                       <button key={a} type="button" disabled={!!pending} onClick={() => setConfirm({ participant: p, action: a })}
                         className={ACTION_COPY[a].variant === 'danger' ? btn.smallDanger : btn.small}>

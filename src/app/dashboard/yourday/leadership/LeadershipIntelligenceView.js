@@ -130,7 +130,8 @@ function UtilisationCard({ sponsorship }) {
         {[
           ['Redeemed', s.redeemed, METER.redeemed],
           ['Reserved', s.reserved, METER.reserved],
-          ['Remaining', s.remaining, METER.remaining],
+          // Remaining places are one pool for both countries, so with one country selected the three don't add to 100.
+          ['Remaining (AU + NZ)', s.remaining, METER.remaining],
         ].map(([label, n, color]) => (
           <div key={label}>
             <dt className="flex items-center gap-1.5 text-slate-500">
@@ -483,7 +484,7 @@ export default function LeadershipIntelligenceView({ data, onCountryChange, onSi
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#00aeef]">National leadership report</p>
           <h1 className="mt-3 text-[2rem] leading-[1.1] sm:text-5xl font-semibold tracking-tight text-balance">{data.event?.name || YOURDAY.name}</h1>
           <p className="mt-4 text-sm sm:text-base text-white/75 max-w-2xl leading-relaxed">
-            Sponsored campaign activity and buyer engagement across the {scope.selected === 'ALL' ? 'network' : `${scopeLabel} network`}, prepared for Harcourts leadership.
+            Sponsored campaign activity and buyer engagement across the {scope.selected === 'ALL' ? 'network' : `${{ AU: 'Australian', NZ: 'New Zealand' }[scope.selected] || scopeLabel} network`}, prepared for Harcourts leadership.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/60">
             {data.synthetic && <SyntheticBadge className="inline-flex md:hidden" />}

@@ -10,9 +10,10 @@ const NOTIFICATION_COPY = {
   applicationApproved: ['Application approved', 'To the agent, when a superadmin approves them.'],
   applicationDeclined: ['Application declined', 'To the agent, when their application is declined.'],
   applicationWaitlisted: ['Application waitlisted', 'To the agent, when they are moved to the waitlist.'],
-  reservationConfirmed: ['Place reserved', 'To the agent, when a sponsored place is held for them.'],
+  // Keys as the server names them (EVENT_EMAIL_TYPES in api/services/events/eventStore.js).
+  allocationConfirmed: ['Place reserved', 'To the agent, when a sponsored place is held for them (including from the waitlist).'],
   reservationExpiring: ['Reservation expiring', 'To the agent, shortly before an unused reservation expires.'],
-  campaignCreated: ['Sponsored campaign created', 'To the agent, when their sponsored campaign is live.'],
+  campaignActivated: ['Sponsored campaign created', 'To the agent, when their sponsored campaign has been created.'],
   leadershipInvitation: ['Leadership invitation', 'To a Harcourts leader invited to the leadership report.'],
 };
 
