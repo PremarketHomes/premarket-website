@@ -57,6 +57,7 @@ import {
   UserPlus,
   Copy,
   Check,
+  Ticket,
 } from 'lucide-react';
 import { useCampaignLink, campaignLink, displayLink } from '../utils/useShortLinks';
 import { CampaignPageLink, useCampaignLinkCopy } from '../components/CampaignLinks';
@@ -139,6 +140,8 @@ function Sidebar({ active, onNavigate, onSignOut, sidebarOpen, setSidebarOpen, u
     { id: 'archived', label: 'Archive', icon: Archive },
     { id: 'add', label: 'Add Property', icon: Plus, href: isBso ? '/dashboard/add?as=bso' : '/dashboard/add' },
     ...(openHomePilot ? [{ id: 'open-home', label: 'Open Home', icon: QrCode, href: '/dashboard/open-home' }] : []),
+    // Harcourts Your Day 2027 workspace: staging only (the page and its API are 404s without the events flag).
+    ...(process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && !isBso ? [{ id: 'yourday', label: 'Your Day', icon: Ticket, href: '/dashboard/yourday' }] : []),
     ...(isBso ? [] : [{ id: 'user-manual', label: 'User Manual', icon: BookOpen, href: '/dashboard/user-manual' }]),
     // Colleagues in the same verified office can share read-only sight of each
     // other's campaigns. Only offered to office-linked agents.
