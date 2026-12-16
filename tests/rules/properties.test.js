@@ -1,5 +1,5 @@
 import { describe, it, beforeAll, afterAll, beforeEach } from 'vitest';
-import { query, where, limit } from 'firebase/firestore';
+import { query, where, limit, serverTimestamp } from 'firebase/firestore';
 import {
   getTestEnv, getAuthedDb, getUnauthDb, getSuperAdminDb, seedDoc,
   cleanup, teardown,
@@ -84,41 +84,41 @@ describe('properties collection', () => {
   // --- create ---
   it('allows authenticated create with matching userId', async () => {
     const db = getAuthedDb('user1');
-    await assertSucceeds(setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', title: 'House' }));
+    await assertSucceeds(setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' }));
   });
 
   it('denies create with mismatched userId', async () => {
     const db = getAuthedDb('user1');
-    await assertFails(setDoc(doc(db, 'properties', 'prop1'), { userId: 'user2', title: 'House' }));
+    await assertFails(setDoc(doc(db, 'properties', 'prop1'), { userId: 'user2', createdAt: serverTimestamp(), title: 'House' }));
   });
 
   it('denies create without userId field', async () => {
     const db = getAuthedDb('user1');
-    await assertFails(setDoc(doc(db, 'properties', 'prop1'), { title: 'House' }));
+    await assertFails(setDoc(doc(db, 'properties', 'prop1'), { createdAt: serverTimestamp(), title: 'House' }));
   });
 
   it('denies unauthenticated create', async () => {
     const db = getUnauthDb();
-    await assertFails(setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', title: 'House' }));
+    await assertFails(setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' }));
   });
 
   // --- update ---
   it('allows owner to update own property', async () => {
     const db = getAuthedDb('user1');
-    await setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', title: 'House' });
+    await setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' });
     await assertSucceeds(updateDoc(doc(db, 'properties', 'prop1'), { title: 'Updated House' }));
   });
 
   it('denies non-owner update', async () => {
     const ownerDb = getAuthedDb('user1');
-    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', title: 'House' });
+    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' });
     const db = getAuthedDb('user2');
     await assertFails(updateDoc(doc(db, 'properties', 'prop1'), { title: 'Hacked' }));
   });
 
   it('denies unauthenticated update', async () => {
     const ownerDb = getAuthedDb('user1');
-    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', title: 'House' });
+    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' });
     const db = getUnauthDb();
     await assertFails(updateDoc(doc(db, 'properties', 'prop1'), { title: 'Hacked' }));
   });
@@ -126,20 +126,20 @@ describe('properties collection', () => {
   // --- delete ---
   it('allows owner to delete own property', async () => {
     const db = getAuthedDb('user1');
-    await setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', title: 'House' });
+    await setDoc(doc(db, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' });
     await assertSucceeds(deleteDoc(doc(db, 'properties', 'prop1')));
   });
 
   it('denies non-owner delete', async () => {
     const ownerDb = getAuthedDb('user1');
-    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', title: 'House' });
+    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' });
     const db = getAuthedDb('user2');
     await assertFails(deleteDoc(doc(db, 'properties', 'prop1')));
   });
 
   it('denies unauthenticated delete', async () => {
     const ownerDb = getAuthedDb('user1');
-    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', title: 'House' });
+    await setDoc(doc(ownerDb, 'properties', 'prop1'), { userId: 'user1', createdAt: serverTimestamp(), title: 'House' });
     const db = getUnauthDb();
     await assertFails(deleteDoc(doc(db, 'properties', 'prop1')));
   });

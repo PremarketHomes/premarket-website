@@ -422,7 +422,7 @@ describe('orphaned offers on deleted listings', () => {
   it('SECURITY: a deleted listing id that still has offers cannot be re-created to read them', async () => {
     await seedRegistration('orphan1', { propertyId: '11YU7ChRxRELB0LFa8lb' });
     const db = getAuthedDb('attacker');
-    await assertFails(setDoc(doc(db, 'properties', '11YU7ChRxRELB0LFa8lb'), { userId: 'attacker', title: 'x' }));
+    await assertFails(setDoc(doc(db, 'properties', '11YU7ChRxRELB0LFa8lb'), { userId: 'attacker', createdAt: serverTimestamp(), title: 'x' }));
     await assertFails(getDoc(doc(db, 'offers', 'orphan1')));
   });
 
@@ -431,11 +431,11 @@ describe('orphaned offers on deleted listings', () => {
       'pzd3dzZexvGuPCYCyk2o', 'EWkE1WK74ANPCfbCzSBP', 'RKHYSLNSJUJS4Mb8Whnu', '3cysx7Borvdn0SLp2azN',
       'JLRR70gkWEPjpST4avsI', 'SjYhfaqYv6rkVxC4lFFL', 'C85BhLy6RT0qt7NiE8Ck'];
     for (const id of ids) {
-      await assertFails(setDoc(doc(getAuthedDb('attacker'), 'properties', id), { userId: 'attacker' }));
+      await assertFails(setDoc(doc(getAuthedDb('attacker'), 'properties', id), { userId: 'attacker', createdAt: serverTimestamp() }));
     }
   });
 
   it('agents still create listings normally (random ids)', async () => {
-    await assertSucceeds(addDoc(collection(getAuthedDb('agent1'), 'properties'), { userId: 'agent1', title: 'New listing' }));
+    await assertSucceeds(addDoc(collection(getAuthedDb('agent1'), 'properties'), { userId: 'agent1', createdAt: serverTimestamp(), title: 'New listing' }));
   });
 });
