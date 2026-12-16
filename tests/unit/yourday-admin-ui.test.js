@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { createElement } from 'react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+
+// Your Day 2027 event console (/dashboard/admin/events/[eventId]): the fixture and every request body checked against
+// the Admin section of docs/yourday/api-contract.md, money formatting, and the write flows (confirm, pending, toasts).
+
+const mocks = vi.hoisted(() => ({ authFetch: vi.fn() }));
+vi.mock('../../src/app/utils/authFetch', () => ({ authFetch: mocks.authFetch }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }), usePathname: () => '/dashboard/admin/events', useSearchParams: () => new URLSearchParams(), notFound: () => { throw new Error('notFound'); } }));
+
+const { adminFixture } = await import('../../src/app/dashboard/admin/events/fixture');
+const { eventApi, fixtureApi, errorMessage } = await import('../../src/app/dashboard/admin/events/api');
+const { ToastProvider } = await import('../../src/app/dashboard/admin/components/ToastProvider');
+const { default: EventConsole } = await import('../../src/app/dashboard/admin/events/[eventId]/EventConsole');
+const { default: OverviewTab } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/OverviewTab');
+const { default: ApplicationsTab, ACTIONS_FOR } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/ApplicationsTab');
+const { default: AllocationsTab } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/AllocationsTab');
+const { default: CampaignsTab, billingLabel } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/CampaignsTab');
+const { default: LeadershipAccessTab } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/LeadershipAccessTab');
+const { settingsPatch, validateSettings, parseDomains } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/SettingsTab');
+const { formatMoney } = await import('../../src/app/utils/events/yourday');
+
+afterEach(() => cleanup());
+beforeEach(() => mocks.authFetch.mockReset());
+
+/* ───────────── Contract shapes, parsed from the Admin section of the contract document ───────────── */
+
+const CONTRACT = readFileSync(path.join(process.cwd(), 'docs/yourday/api-contract.md'), 'utf8');
+const ADMIN = CONTRACT.slice(CONTRACT.indexOf('## Admin'));
+
+function blockAfter(marker) {
+  const at = ADMIN.indexOf(marker);
+  if (at < 0) throw new Error(`contract marker not found: ${marker}`);
+  const start = ADMIN.indexOf('```', at) + 3;
+  return ADMIN.slice(ADMIN.indexOf('\n', start) + 1, ADMIN.indexOf('```', start)).trim();
+}
+function inlineAfter(marker) {
+  const at = ADMIN.indexOf(marker);
+  if (at < 0) throw new Error(`contract marker not found: ${marker}`);
+  const start = ADMIN.indexOf('`', at + marker.length) + 1;
+  return ADMIN.slice(start, ADMIN.indexOf('`', start)).trim();
+}
+function splitTop(s) {
+  const parts = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if ('{[('.includes(ch)) depth += 1;
+    if ('}])'.includes(ch)) depth -= 1;
+    if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+/** "{ a, b: { c }, d: [ { e } ], f? }" -> { a: null, b: { c: null }, d: [{ e: null }], f: null } (leaves are null). */
+function parseShape(s) {
+  const body = s.trim().replace(/^\{/, '').replace(/\}$/, '');
+  const out = {};
+  for (const part of splitTop(body)) {
+    const m = part.match(/^([A-Za-z_]+)\??/);
+    if (!m) continue; // dynamic keys such as [type]
+    const colon = part.indexOf(':');
+    const value = colon >= 0 && !/^[A-Za-z_]+\??\s*\(/.test(part) ? part.slice(colon + 1).trim() : '';
+    if (value.startsWith('{')) out[m[1]] = parseShape(value);
+    else if (value.startsWith('[')) {
+      const inner = value.slice(1, -1).trim();
+      out[m[1]] = inner.startsWith('{') ? [parseShape(inner)] : null;
+    } else out[m[1]] = null;
+  }
+  return out;
+}
+function assertKeys(shape, actual, where) {
+  if (shape === null) return;
+  if (Array.isArray(shape)) {
+    expect(Array.isArray(actual), `${where} is an array`).toBe(true);
+    expect(actual.length, `${where} has rows`).toBeGreaterThan(0);
+    actual.forEach((row, i) => assertKeys(shape[0], row, `${where}[${i}]`));
+    return;
+  }
+  expect(Object.keys(actual).sort(), `${where} keys`).toEqual(Object.keys(shape).sort());
+  Object.keys(shape).forEach((k) => assertKeys(shape[k], actual[k], `${where}.${k}`));
+}
+
+const SHAPES = {
+  summary: parseShape(blockAfter('`GET /api/admin/events/yourday-2027` returns')),
+  participants: parseShape(blockAfter('/participants?status=` returns')),
+  allocations: parseShape(blockAfter('`GET /api/admin/events/yourday-2027/allocations` returns')),
+  campaigns: parseShape(blockAfter('`GET /api/admin/events/yourday-2027/campaigns` returns')),
+  audit: parseShape(blockAfter('/audit?limit=` returns')),
+  outbox: parseShape(blockAfter('/outbox` returns')),
+  leadership: parseShape(inlineAfter('GET returns')),
+  patch: parseShape(inlineAfter('`PATCH /api/admin/events/yourday-2027` takes')),
+};
+
+describe('admin fixture matches the API contract', () => {
+  const fx = adminFixture();
+
+  it('the contract parser found the documented shapes', () => {
+    expect(Object.keys(SHAPES.summary)).toEqual(['event', 'counters', 'applications', 'distribution', 'value', 'synthetic']);
+    expect(Object.keys(SHAPES.participants.participants[0])).toContain('verification');
+    expect(Object.keys(SHAPES.patch)).toEqual(['status', 'sponsorship', 'eligibility', 'notifications']);
+    expect(SHAPES.summary.counters).toEqual({ reserved: null, redeemed: null, remaining: null, cap: null, availableNow: null });
+    expect(SHAPES.campaigns.campaigns[0].billing).toEqual({ status: null, sponsored: null, value: { amount: null, currency: null }, payable: { amount: null, currency: null } });
+    expect(Object.keys(SHAPES.leadership.grants[0])).toEqual(['uid', 'name', 'email', 'countries', 'namedAgentReporting', 'grantedAt', 'status']);
+    expect(Object.keys(SHAPES.patch.sponsorship)).not.toContain('perOfficeLimit');
+  });
+
+  it.each(['summary', 'participants', 'allocations', 'campaigns', 'audit', 'outbox'])('%s has exactly the contract keys', (name) => {
+    assertKeys(SHAPES[name], fx[name], name);
+  });
+
+  it('leadership grants have exactly the contract keys', () => {
+    assertKeys({ grants: SHAPES.leadership.grants }, { grants: fx.leadership.grants }, 'leadership');
+    expect(Object.keys(fx.leadership).sort()).toEqual(Object.keys(SHAPES.leadership).sort());
+  });
+
+  it('is synthetic and internally consistent', () => {
+    const { summary, participants, allocations, campaigns } = fx;
+    expect(summary.synthetic).toBe(true);
+    const c = summary.counters;
+    expect(c.redeemed).toBe(allocations.allocations.filter((a) => a.status === 'redeemed').length);
+    expect(c.reserved).toBe(allocations.allocations.filter((a) => a.status === 'reserved').length);
+    expect(c.redeemed + c.reserved + c.remaining).toBe(c.cap);
+    expect(campaigns.campaigns).toHaveLength(c.redeemed);
+    for (const s of ['applied', 'approved', 'waitlisted', 'declined']) {
+      expect(summary.applications[s]).toBe(participants.participants.filter((p) => p.status === s).length);
+    }
+    expect(summary.value.utilised).toEqual({ amount: c.redeemed * 200, currency: 'AUD' });
+    expect(summary.value.payable).toEqual({ amount: 0, currency: 'AUD' });
+    expect(Object.values(summary.event.notifications).every((on) => on === false)).toBe(true);
+    // Invented contact details only.
+    participants.participants.forEach((p) => expect(p.email.endsWith('.example')).toBe(true));
+  });
+});
+
+/* ───────────── Request bodies ───────────── */
+
+function line(re) {
+  const m = ADMIN.match(re);
+  if (!m) throw new Error(`contract line not found: ${re}`);
+  return m[0];
+}
+const quoted = (s) => [...s.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
+
+describe('request bodies match the contract', () => {
+  const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body });
+
+  it('participant decisions use only the documented actions', () => {
+    const allowed = quoted(line(/POST \/api\/admin\/events\/yourday-2027\/participants\/\{uid\}` takes `[^`]+`/));
+    expect(allowed).toEqual(['approve', 'decline', 'waitlist', 'remove']);
+    Object.values(ACTIONS_FOR).flat().forEach((a) => expect(allowed).toContain(a));
+  });
+
+  it('settings PATCH sends only documented sponsorship and eligibility keys', () => {
+    const body = settingsPatch({ availableNow: '40', perAgentLimit: '1', reservationTtlHours: '72', requiresApproval: true, emailDomains: 'a.example, @B.example', autoApproveVerified: false });
+    expect(Object.keys(body).every((k) => k in SHAPES.patch)).toBe(true);
+    Object.keys(body.sponsorship).forEach((k) => expect(Object.keys(SHAPES.patch.sponsorship)).toContain(k));
+    Object.keys(body.eligibility).forEach((k) => expect(Object.keys(SHAPES.patch.eligibility)).toContain(k));
+    expect(body.eligibility.emailDomains).toEqual(['a.example', 'b.example']);
+    expect(body.sponsorship).toEqual({ availableNow: 40, perAgentLimit: 1, reservationTtlHours: 72, requiresApproval: true });
+  });
+
+  it('validates settings before sending', () => {
+    expect(validateSettings({ availableNow: '101', perAgentLimit: '0', reservationTtlHours: '1.5', emailDomains: 'ok.example, not a domain' }, 100))
+      .toEqual({ availableNow: 'Must be at most 100.', perAgentLimit: 'Must be at least 1.', reservationTtlHours: 'Enter a whole number.', emailDomains: 'Not a valid domain: not, a, domain' });
+    expect(validateSettings({ availableNow: '40', perAgentLimit: '1', reservationTtlHours: '72', emailDomains: '' }, 100)).toEqual({});
+    expect(parseDomains(' A.example;b.example\n@a.example ')).toEqual(['a.example', 'b.example']);
+  });
+
+  it('the API client calls the documented routes, and surfaces the server error message', async () => {
+    mocks.authFetch.mockResolvedValue(json(200, { ok: true }));
+    const api = eventApi('yourday-2027');
+    await api.decide('u_1', 'approve', 'Checked');
+    await api.allocate({ action: 'extend', allocationId: 'a1', hours: 24 });
+    await api.patch({ status: 'paused' });
+    await api.participants('applied');
+    await api.audit(50);
+    const calls = mocks.authFetch.mock.calls.map(([url, opts]) => [url, opts.method, opts.body ? JSON.parse(opts.body) : undefined]);
+    expect(calls).toEqual([
+      ['/api/admin/events/yourday-2027/participants/u_1', 'POST', { action: 'approve', note: 'Checked' }],
+      ['/api/admin/events/yourday-2027/allocations', 'POST', { action: 'extend', allocationId: 'a1', hours: 24 }],
+      ['/api/admin/events/yourday-2027', 'PATCH', { status: 'paused' }],
+      ['/api/admin/events/yourday-2027/participants?status=applied', 'GET', undefined],
+      ['/api/admin/events/yourday-2027/audit?limit=50', 'GET', undefined],
+    ]);
+    mocks.authFetch.mockResolvedValue(json(409, { error: 'Could not reserve', reason: 'cap-reached' }));
+    await expect(api.allocate({ action: 'reserve', uid: 'u_1' })).rejects.toThrow('Could not reserve (The sponsorship cap has been reached.)');
+    expect(errorMessage({}, 500)).toBe('Request failed (500)');
+  });
+});
+
+/* ───────────── Money ───────────── */
+
+describe('money never mixes currencies', () => {
+  it('billing reads "Sponsored · A$200 value · A$0 payable"', () => {
+    expect(billingLabel(adminFixture().campaigns.campaigns[0].billing)).toBe('Sponsored · A$200 value · A$0 payable');
+    expect(billingLabel({ sponsored: true, value: { amount: 200, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' }, status: 'excluded' })).not.toMatch(/(^|[^AZ])\$/);
+  });
+
+  it('every dollar figure in the console carries its currency, even on NZ campaigns', async () => {
+    const fx = adminFixture();
+    expect(fx.campaigns.campaigns.some((c) => c.currency === 'NZD')).toBe(true);
+    const { container } = render(createElement(ToastProvider, null, createElement(EventConsole, { eventId: 'yourday-2027', fixture: fx, initialTab: 'overview' })));
+    await waitFor(() => expect(container.textContent).toContain('A$1,800'));
+    const check = () => [...container.textContent.matchAll(/(.{0,2})\$\d/g)].forEach((m) => expect(m[1].endsWith('A') || m[1].endsWith('NZ')).toBe(true));
+    check();
+    expect(container.textContent).toContain(formatMoney(0, 'AUD'));
+    fireEvent.click(screen.getByRole('tab', { name: /Campaigns/ }));
+    await waitFor(() => expect(container.textContent).toContain('Sponsored · A$200 value · A$0 payable'));
+    check();
+  });
+});
+
+/* ───────────── Write flows ───────────── */
+
+const withToasts = (el) => createElement(ToastProvider, null, el);
+
+describe('event console writes', () => {
+  it('Pause asks for confirmation, sends { status: "paused" } and refreshes', async () => {
+    const fx = adminFixture();
+    const api = { patch: vi.fn(async () => ({})) };
+    const onChanged = vi.fn();
+    render(withToasts(createElement(OverviewTab, { api, summary: fx.summary, onChanged, goTo: vi.fn() })));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull(); // already open
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(screen.getByText('Pause the event?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause event' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith({ status: 'paused' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText('Event paused.')).toBeTruthy());
+  });
+
+  it('Approve sends the optional note, and a server error is shown as a toast', async () => {
+    const fx = adminFixture();
+    const api = {
+      participants: vi.fn(async () => fx.participants),
+      decide: vi.fn(async () => { throw new Error('Not allowed: this agent is no longer eligible'); }),
+    };
+    render(withToasts(createElement(ApplicationsTab, { api, onChanged: vi.fn() })));
+    const firstRow = await waitFor(() => screen.getAllByRole('row')[1]);
+    expect(firstRow.textContent).toContain('Applied'); // awaiting decision sorts first
+    fireEvent.click(within(firstRow).getByRole('button', { name: 'Approve' }));
+    fireEvent.change(screen.getByPlaceholderText('Recorded in the audit log'), { target: { value: '  Checked with the office  ' } });
+    const dialogApprove = screen.getAllByRole('button', { name: 'Approve' }).at(-1);
+    fireEvent.click(dialogApprove);
+    await waitFor(() => expect(api.decide).toHaveBeenCalledWith('u_sample_19', 'approve', 'Checked with the office'));
+    await waitFor(() => expect(screen.getByText('Not allowed: this agent is no longer eligible')).toBeTruthy());
+  });
+
+  it('the status filter asks the server for that status', async () => {
+    const fx = adminFixture();
+    const api = { participants: vi.fn(async (s) => ({ participants: fx.participants.participants.filter((p) => !s || p.status === s) })), decide: vi.fn() };
+    render(withToasts(createElement(ApplicationsTab, { api, onChanged: vi.fn() })));
+    await waitFor(() => expect(api.participants).toHaveBeenCalledWith(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Waitlisted' }));
+    await waitFor(() => expect(api.participants).toHaveBeenLastCalledWith('waitlisted'));
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
+  });
+
+  it('Release and Reassign send the documented bodies; Reassign needs an agent first', async () => {
+    const fx = adminFixture();
+    const docBodies = Object.fromEntries([...ADMIN.matchAll(/`\{ action: '([a-z]+)', ([^}]+) \}`/g)].map((m) => [m[1], ['action', ...m[2].split(',').map((s) => s.trim())]]));
+    expect(Object.keys(docBodies)).toEqual(['reserve', 'release', 'reassign', 'extend']);
+    const api = { allocations: vi.fn(async () => fx.allocations), participants: vi.fn(async () => fx.participants), allocate: vi.fn(async () => ({})) };
+    render(withToasts(createElement(AllocationsTab, { api, onChanged: vi.fn() })));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Release' }).length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Release' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Release place' }));
+    await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(1));
+    const release = api.allocate.mock.calls[0][0];
+    expect(Object.keys(release)).toEqual(docBodies.release);
+    expect(release.action).toBe('release');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reassign' })[0]);
+    const confirm = screen.getAllByRole('button', { name: 'Reassign' }).at(-1);
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Approved agent'), { target: { value: 'u_sample_01' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(2));
+    expect(Object.keys(api.allocate.mock.calls[1][0])).toEqual(docBodies.reassign);
+    expect(api.allocate.mock.calls[1][0].toUid).toBe('u_sample_01');
+  });
+
+  it('a leadership invite sends email and the chosen countries only', async () => {
+    const fx = adminFixture();
+    const allowed = Object.keys(parseShape(line(/POST takes `\{[^`]+\}`/).match(/`(\{[^`]+\})`/)[1]));
+    expect(allowed).toEqual(['action', 'email', 'uid', 'countries']);
+    const api = { leadership: vi.fn(async () => fx.leadership), leadershipAction: vi.fn(async () => ({})) };
+    render(withToasts(createElement(LeadershipAccessTab, { api, eventId: 'yourday-2027' })));
+    await waitFor(() => expect(screen.getByText('Sample National Leader')).toBeTruthy());
+    fireEvent.change(screen.getByPlaceholderText('name@example.com'), { target: { value: ' New.Leader@Sample-Office.example ' } });
+    fireEvent.click(screen.getByLabelText('New Zealand'));
+    fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
+    await waitFor(() => expect(api.leadershipAction).toHaveBeenCalledWith({ action: 'invite', email: 'new.leader@sample-office.example', countries: ['AU', 'NZ'] }));
+    Object.keys(api.leadershipAction.mock.calls[0][0]).forEach((k) => expect(allowed).toContain(k));
+  });
+
+  it('fixture mode reads the fixture and saves nothing', async () => {
+    const api = fixtureApi(adminFixture());
+    expect(api.fixture).toBe(true);
+    expect((await api.participants('applied')).participants.every((p) => p.status === 'applied')).toBe(true);
+    await expect(api.patch({ status: 'closed' })).resolves.toEqual({ fixture: true });
+    expect((await api.summary()).event.status).toBe('open');
+    expect(mocks.authFetch).not.toHaveBeenCalled();
+  });
+});
