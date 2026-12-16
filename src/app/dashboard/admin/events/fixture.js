@@ -6,8 +6,11 @@
  * internally consistent: counters, application totals, allocations, campaigns and distribution agree with each other.
  */
 
+import { YOURDAY } from '../../../utils/events/yourday';
+
 const EVENT_ID = 'yourday-2027';
 const DOMAIN = 'sample-office.example';
+const VALUE = YOURDAY.sponsorship.valueAmount; // A$199
 
 const OFFICES = [
   ['Harcourts Sample Office, Brisbane North', 'Brisbane', 'AU', 'off_sample_bne'],
@@ -83,7 +86,7 @@ export function adminFixture() {
           agentName: name, office: officeName, country, currency: country === 'NZ' ? 'NZD' : 'AUD',
           status: campaignN === 3 ? 'hidden' : 'live', createdAt: alloc.redeemedAt,
           metrics: { views, priceOpinions, registrations: Math.round(priceOpinions * 0.18) },
-          billing: { status: 'excluded', sponsored: true, value: { amount: 200, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' } },
+          billing: { status: 'excluded', sponsored: true, value: { amount: VALUE, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' } },
         });
       }
       allocs.push(alloc);
@@ -113,19 +116,19 @@ export function adminFixture() {
     event: {
       id: EVENT_ID, name: 'Harcourts Your Day 2027', status: 'open', countries: ['AU', 'NZ'],
       sponsorship: {
-        cap, valueAmount: 200, valueCurrency: 'AUD', payableAmount: 0, perAgentLimit: 1,
+        cap, valueAmount: VALUE, valueCurrency: 'AUD', payableAmount: 0, perAgentLimit: 1,
         availableNow: 40, reservationTtlHours: 72, requiresApproval: true,
       },
       eligibility: { emailDomains: [DOMAIN], autoApproveVerified: false, includeOfficeIds: [], excludeOfficeIds: [] },
       notifications: {
-        // The five types the server knows (EVENT_EMAIL_TYPES in api/services/events/eventStore.js).
-        applicationReceived: false, applicationApproved: false, allocationConfirmed: false, reservationExpiring: false, campaignActivated: false,
+        // The types the server knows (EVENT_EMAIL_TYPES in api/services/events/eventStore.js).
+        activationInvitation: false, applicationReceived: false, applicationApproved: false, allocationConfirmed: false, reservationExpiring: false, campaignActivated: false,
       },
       dates: { placeholder: true, AU: { registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' }, NZ: { registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' } },
-      termsVersion: 'yourday-2027-draft-1',
+      termsVersion: YOURDAY.termsVersion,
     },
     counters: { reserved, redeemed, remaining: cap - redeemed - reserved, cap, availableNow: 40 },
-    applications: { applied: count('applied'), approved: count('approved'), waitlisted: count('waitlisted'), declined: count('declined') },
+    applications: { invited: count('invited'), applied: count('applied'), approved: count('approved'), waitlisted: count('waitlisted'), declined: count('declined') },
     distribution: {
       byCountry: ['AU', 'NZ'].map((country) => ({
         country,
@@ -134,7 +137,7 @@ export function adminFixture() {
       })),
       byOffice,
     },
-    value: { utilised: { amount: redeemed * 200, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' } },
+    value: { utilised: { amount: redeemed * VALUE, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' } },
     synthetic: true,
   };
 
@@ -152,8 +155,8 @@ export function adminFixture() {
 
   const leadership = {
     grants: [
-      { uid: 'u_leader_01', name: 'Sample National Leader', email: 'national.leader@sample-office.example', countries: ['AU', 'NZ'], namedAgentReporting: false, grantedAt: at(2, 15, 0), status: 'active' },
-      { uid: 'u_leader_02', name: 'Sample NZ Leader', email: 'nz.leader@sample-office.example', countries: ['NZ'], namedAgentReporting: false, grantedAt: at(5, 10, 30), status: 'active' },
+      { uid: 'u_leader_01', name: 'Sample National Leader', email: 'national.leader@sample-office.example', countries: ['AU', 'NZ'], namedAgentReporting: true, grantedAt: at(2, 15, 0), status: 'active' },
+      { uid: 'u_leader_02', name: 'Sample NZ Leader', email: 'nz.leader@sample-office.example', countries: ['NZ'], namedAgentReporting: true, grantedAt: at(5, 10, 30), status: 'active' },
     ],
     invitations: [
       { id: 'inv_sample_01', email: 'leader.au@sample-office.example', countries: ['AU'], status: 'pending', invitedAt: at(15, 12, 5), expiresAt: at(22, 12, 5) },

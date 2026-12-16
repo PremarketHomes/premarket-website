@@ -45,7 +45,9 @@ function participant(status, country, nowMs) {
     verification: { method: status === 'applied' ? null : 'email-domain' },
     appliedAt: iso(nowMs - 6 * DAY - 3 * HOUR),
     decidedAt: status === 'applied' ? null : iso(nowMs - 5 * DAY),
-    leadershipNameConsent: true,
+    leadershipReporting: true,
+    termsVersion: YOURDAY.termsVersion,
+    prepared: false,
   };
 }
 

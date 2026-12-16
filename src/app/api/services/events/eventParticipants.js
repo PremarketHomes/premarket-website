@@ -10,9 +10,12 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import {
   COLL, EventError, eventDefinition, effectiveConfig, participantDocId, auditEntry, loadEvent, toIso, publicEventView,
+  participantLimit,
 } from './eventStore';
+import { EVENTS } from '../../../utils/events/yourday';
 import { reserveAllocation, allocationView, placeSummary } from './eventLedger';
 import { loadEventCampaigns, publicFigures } from './eventMetrics';
+import { namedInReporting } from './eventLeadership';
 
 const isAgentUser = (u) => !!(u?.agent || u?.isAgent || u?.roles?.includes?.('agent'));
 const clean = (v, max) => (typeof v === 'string' ? v.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>{}\\^`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -50,7 +53,10 @@ export function participantView(p) {
     verification: { method: p.verification?.method || null },
     appliedAt: toIso(p.appliedAt) || (p.appliedAtMs ? new Date(p.appliedAtMs).toISOString() : null),
     decidedAt: p.decidedAtMs ? new Date(p.decidedAtMs).toISOString() : null,
-    leadershipNameConsent: p.leadershipNameConsent === true,
+    // Shown in Harcourts leadership reporting under the terms this agent accepted (see eventLeadership.js).
+    leadershipReporting: namedInReporting(p, (Object.prototype.hasOwnProperty.call(EVENTS, p.eventId) && EVENTS[p.eventId].namedReportingTermsVersions) || []),
+    termsVersion: p.termsVersion || null,
+    prepared: p.verification?.method === 'roster', // prepared by Premarket from the Harcourts roster
   };
 }
 
@@ -99,7 +105,7 @@ export async function applyToEvent(db, { eventId, uid, input, nowMs = Date.now()
     verification: { method: verification, at: verification ? nowMs : null },
     termsVersion: def.termsVersion,
     termsAcceptedAtMs: nowMs,
-    leadershipNameConsent: input?.leadershipNameConsent === true,
+    // No leaderboard toggle: these terms include leadership reporting (namedReportingTermsVersions).
     appliedAt: FieldValue.serverTimestamp(),
     appliedAtMs: nowMs,
     decidedAtMs: status === 'approved' ? nowMs : null,
@@ -122,7 +128,7 @@ export async function applyToEvent(db, { eventId, uid, input, nowMs = Date.now()
 }
 
 /** After approval: reserve a place, or put the agent on the waitlist if none are left. */
-async function tryReserveOrWaitlist(db, { eventId, uid, actorUid, actorRole, nowMs }) {
+export async function tryReserveOrWaitlist(db, { eventId, uid, actorUid, actorRole, nowMs }) {
   try {
     return await reserveAllocation(db, { eventId, uid, actorUid, actorRole, nowMs });
   } catch (e) {
@@ -183,6 +189,12 @@ export async function decideParticipant(db, { eventId, uid, action, note = null,
   const status = ACTION_STATUS[action];
   if (!status) throw new EventError('Unknown action', 400, 'invalid');
   const cleanNote = clean(note, 300) || null;
+  if (status === 'approved' || status === 'waitlisted') {
+    // A roster-prepared agent is approved (or waitlisted) by activating, which records their acceptance of the terms;
+    // never by an admin. Premarket can still remove or decline them.
+    const snap = await db.collection(COLL.participants).doc(participantDocId(eventId, uid)).get();
+    if (snap.exists && snap.data().status === 'invited') throw new EventError('This agent hasn’t activated yet. They’re approved when they accept the terms from their activation link.', 409, 'not-activated');
+  }
   const change = await setParticipantStatus(db, { eventId, uid, status, actorUid, actorRole: 'superAdmin', note: cleanNote, nowMs });
   let allocation = null;
   if (status === 'approved' && autoReserve) allocation = await tryReserveOrWaitlist(db, { eventId, uid, actorUid, actorRole: 'superAdmin', nowMs });
@@ -209,7 +221,7 @@ export async function getMyEventView(db, { eventId, uid, nowMs = Date.now() }) {
     participant: participantView(participant),
     allocations,
     sponsorship: {
-      limit: config.sponsorship.perAgentLimit,
+      limit: participantLimit(participant, config),
       used,
       reservedActive,
       valuePerCampaign: { amount: config.sponsorship.valueAmount, currency: config.sponsorship.valueCurrency },

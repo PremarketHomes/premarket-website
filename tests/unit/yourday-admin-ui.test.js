@@ -126,10 +126,11 @@ describe('admin fixture matches the API contract', () => {
     expect(c.reserved).toBe(allocations.allocations.filter((a) => a.status === 'reserved').length);
     expect(c.redeemed + c.reserved + c.remaining).toBe(c.cap);
     expect(campaigns.campaigns).toHaveLength(c.redeemed);
-    for (const s of ['applied', 'approved', 'waitlisted', 'declined']) {
+    for (const s of ['invited', 'applied', 'approved', 'waitlisted', 'declined']) {
       expect(summary.applications[s]).toBe(participants.participants.filter((p) => p.status === s).length);
     }
-    expect(summary.value.utilised).toEqual({ amount: c.redeemed * 200, currency: 'AUD' });
+    expect(summary.event.sponsorship.valueAmount).toBe(199);
+    expect(summary.value.utilised).toEqual({ amount: c.redeemed * 199, currency: 'AUD' });
     expect(summary.value.payable).toEqual({ amount: 0, currency: 'AUD' });
     expect(Object.values(summary.event.notifications).every((on) => on === false)).toBe(true);
     // Invented contact details only.
@@ -196,21 +197,22 @@ describe('request bodies match the contract', () => {
 /* ───────────── Money ───────────── */
 
 describe('money never mixes currencies', () => {
-  it('billing reads "Sponsored · A$200 value · A$0 payable"', () => {
-    expect(billingLabel(adminFixture().campaigns.campaigns[0].billing)).toBe('Sponsored · A$200 value · A$0 payable');
-    expect(billingLabel({ sponsored: true, value: { amount: 200, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' }, status: 'excluded' })).not.toMatch(/(^|[^AZ])\$/);
+  it('billing reads "Sponsored · A$199 value · A$0 payable"', () => {
+    expect(billingLabel(adminFixture().campaigns.campaigns[0].billing)).toBe('Sponsored · A$199 value · A$0 payable');
+    expect(billingLabel({ sponsored: true, value: { amount: 199, currency: 'AUD' }, payable: { amount: 0, currency: 'AUD' }, status: 'excluded' })).not.toMatch(/(^|[^AZ])\$/);
   });
 
   it('every dollar figure in the console carries its currency, even on NZ campaigns', async () => {
     const fx = adminFixture();
     expect(fx.campaigns.campaigns.some((c) => c.currency === 'NZD')).toBe(true);
     const { container } = render(createElement(ToastProvider, null, createElement(EventConsole, { eventId: 'yourday-2027', fixture: fx, initialTab: 'overview' })));
-    await waitFor(() => expect(container.textContent).toContain('A$1,800'));
+    await waitFor(() => expect(container.textContent).toContain('A$1,791')); // 9 × A$199
+    expect(container.textContent).toContain('100 × A$199 = A$19,900');
     const check = () => [...container.textContent.matchAll(/(.{0,2})\$\d/g)].forEach((m) => expect(m[1].endsWith('A') || m[1].endsWith('NZ')).toBe(true));
     check();
     expect(container.textContent).toContain(formatMoney(0, 'AUD'));
     fireEvent.click(screen.getByRole('tab', { name: /Campaigns/ }));
-    await waitFor(() => expect(container.textContent).toContain('Sponsored · A$200 value · A$0 payable'));
+    await waitFor(() => expect(container.textContent).toContain('Sponsored · A$199 value · A$0 payable'));
     check();
   });
 });
@@ -263,7 +265,8 @@ describe('event console writes', () => {
 
   it('Release and Reassign send the documented bodies; Reassign needs an agent first', async () => {
     const fx = adminFixture();
-    const docBodies = Object.fromEntries([...ADMIN.matchAll(/`\{ action: '([a-z]+)', ([^}]+) \}`/g)].map((m) => [m[1], ['action', ...m[2].split(',').map((s) => s.trim())]]));
+    const ALLOCATIONS = ADMIN.slice(ADMIN.indexOf('/allocations` takes'), ADMIN.indexOf('/campaigns` returns'));
+    const docBodies = Object.fromEntries([...ALLOCATIONS.matchAll(/`\{ action: '([a-z]+)', ([^}]+) \}`/g)].map((m) => [m[1], ['action', ...m[2].split(',').map((s) => s.trim())]]));
     expect(Object.keys(docBodies)).toEqual(['reserve', 'release', 'reassign', 'extend']);
     const api = { allocations: vi.fn(async () => fx.allocations), participants: vi.fn(async () => fx.participants), allocate: vi.fn(async () => ({})) };
     render(withToasts(createElement(AllocationsTab, { api, onChanged: vi.fn() })));
@@ -289,7 +292,7 @@ describe('event console writes', () => {
   it('a leadership invite sends email and the chosen countries only', async () => {
     const fx = adminFixture();
     const allowed = Object.keys(parseShape(line(/POST takes `\{[^`]+\}`/).match(/`(\{[^`]+\})`/)[1]));
-    expect(allowed).toEqual(['action', 'email', 'uid', 'countries']);
+    expect(allowed).toEqual(['action', 'email', 'uid', 'countries', 'namedAgentReporting']);
     const api = { leadership: vi.fn(async () => fx.leadership), leadershipAction: vi.fn(async () => ({})) };
     render(withToasts(createElement(LeadershipAccessTab, { api, eventId: 'yourday-2027' })));
     await waitFor(() => expect(screen.getByText('Sample National Leader')).toBeTruthy());

@@ -1,10 +1,10 @@
-import { getAuth } from 'firebase-admin/auth';
 import { adminDb } from '../../../../../firebase/adminApp';
+import { yourDayPasswordLink } from '../../../../services/events/eventInvitations';
 import { eventHandler, json, readJson } from '../../../../services/events/eventRoute';
 import { listGrants, grantLeadership, revokeLeadership } from '../../../../services/events/eventAdmin';
 import { EventError, eventDefinition } from '../../../../services/events/eventStore';
 import { sendEmail } from '../../../../services/resendService';
-import { wrapEmail, heading, p, ctaButton, signature, esc } from '../../../../services/emailTemplates';
+import { renderYourDayEmail } from '../../../../services/events/yourdayEmailLayout';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,17 +21,23 @@ export const POST = eventHandler(async ({ request, eventId, uid }) => {
   if (b.action !== 'invite') throw new EventError('Unknown action', 400, 'invalid');
   const def = eventDefinition(eventId);
   const result = await grantLeadership(adminDb, {
-    eventId, email: b.email, countries: b.countries, namedAgentReporting: b.namedAgentReporting === true, actorUid: uid,
+    // The "Leading Your Day Agents" leaderboard is on by default for every leadership account (their countries only).
+    eventId, email: b.email, countries: b.countries, namedAgentReporting: b.namedAgentReporting !== false, actorUid: uid,
     sendSetupLink: async ({ email }) => {
-      const link = await getAuth().generatePasswordResetLink(email);
-      const html = wrapEmail({
-        previewText: `Your ${def.shortName} leadership dashboard access`,
-        bodyHTML: `${heading(`${esc(def.name)}: leadership dashboard`)}${p('You’ve been given access to the Your Day leadership dashboard on Premarket. Set your password to sign in.')}${ctaButton('Set my password', link)}${p(`<span style="font-size:12px;color:#64748b">${esc(def.conceptNotice)}</span>`)}${signature()}`,
+      // The Your Day branded password page (Firebase's own reset code), then straight into the leadership dashboard.
+      const link = await yourDayPasswordLink(def, email, { purpose: 'setup' });
+      const { subject, html, text } = renderYourDayEmail({
+        subject: `Your ${def.shortName} leadership dashboard access`,
+        preheader: 'Set your password to open the Your Day leadership dashboard.',
+        heading: 'Your leadership dashboard is ready',
+        paragraphs: [`You’ve been given access to the ${def.name} leadership dashboard on Premarket. Set your password to sign in.`],
+        cta: { label: 'Set my password', url: link },
+        afterCta: ['This link works once and expires in an hour. If it has expired, use “Forgotten your password?” on the Your Day sign-in page.'],
         recipientEmail: email,
-        reason: 'Premarket gave you leadership access to an event dashboard',
+        reason: `You’re receiving this because Premarket gave you leadership access to ${def.name}.`,
         showUnsubscribe: false,
       });
-      await sendEmail({ to: email, subject: `Your ${def.shortName} leadership dashboard access`, html, headers: { 'X-Premarket-Type': 'event:leadershipInvite' } });
+      await sendEmail({ to: email, subject, html, text, headers: { 'X-Premarket-Type': 'event:leadershipInvite' } });
     },
   });
   return json(result, result.created ? 201 : 200);

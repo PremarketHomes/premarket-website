@@ -36,11 +36,13 @@ export async function GET() {
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ fontSize: 132, fontWeight: 700, lineHeight: 1, letterSpacing: -4, color: blue }}>{v.total}</div>
+          {v.headline.approximate && <div style={{ fontSize: 36, fontWeight: 500, marginBottom: 6, color: 'rgba(255,255,255,0.8)' }}>Approximately</div>}
+          <div style={{ fontSize: 132, fontWeight: 700, lineHeight: 1, letterSpacing: -4, color: blue }}>{v.headline.amount}</div>
           <div style={{ fontSize: 54, fontWeight: 700, lineHeight: 1.15, marginTop: 12 }}>in campaign sponsorship.</div>
           <div style={{ fontSize: 40, lineHeight: 1.2, marginTop: 14, color: 'rgba(255,255,255,0.78)' }}>
             {`${v.cap} properties. ${countriesLabel(v.countries)}.`}
           </div>
+          <div style={{ fontSize: 26, marginTop: 12, color: 'rgba(255,255,255,0.65)' }}>{`Exact value ${v.calculation}. ${v.payable} payable.`}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 21, color: 'rgba(255,255,255,0.72)' }}>
           <div style={{ display: 'flex', alignItems: 'center' }}>

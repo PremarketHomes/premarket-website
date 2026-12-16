@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import { authFetch } from '../../../utils/authFetch';
-import { buildLoginUrl } from '../../../utils/loginRedirect';
 import WorkspaceView, { WorkspaceMessage } from './WorkspaceView';
 import { ME_URL, RESERVE_URL, WORKSPACE_PATH, reserveOutcome } from './workspace';
+import { yourDaySignInUrl, LANDING_PATH, ACTIVATE_PATH } from '../../../yourday/_lib/auth';
 import { btn } from '../../../yourday/_components/YourDayChrome';
 
 /** The current time, ticking every 30 s so the reservation countdown (and its expiry) stays current. */
@@ -37,6 +37,7 @@ export default function YourDayWorkspaceClient({ fixture = null, fixtureAfterRes
   const [notice, setNotice] = useState(null);
   const now = useNow(initialNowMs);
   const seq = useRef(0);
+  const signingOut = useRef(false);
   const isFixture = !!fixture;
 
   /** Read /me. `quiet` keeps what's on screen while re-reading (after a reservation attempt). */
@@ -51,17 +52,21 @@ export default function YourDayWorkspaceClient({ fixture = null, fixtureAfterRes
       if (!res.ok) throw new Error(`me ${res.status}`);
       const data = await res.json();
       if (n !== seq.current) return;
+      // A roster-prepared agent who hasn't activated yet finishes activation first (photo, terms).
+      if (data?.participant?.status === 'invited') { router.replace(ACTIVATE_PATH); return; }
       setState({ status: 'ready', data });
     } catch {
       if (n === seq.current) setState((s) => (s.data ? { ...s, status: 'ready' } : { status: 'error', data: null }));
     }
-  }, [isFixture]);
+  }, [isFixture, router]);
 
   const uid = user?.uid || null;
   useEffect(() => {
     if (isFixture || authLoading) return;
     if (!uid) {
-      router.replace(buildLoginUrl(WORKSPACE_PATH));
+      // Signing out goes to the Your Day landing page (handleSignOut); a signed-out visitor goes to the Your Day sign-in.
+      if (signingOut.current) return;
+      router.replace(yourDaySignInUrl(WORKSPACE_PATH));
       return;
     }
     load();
@@ -98,7 +103,8 @@ export default function YourDayWorkspaceClient({ fixture = null, fixtureAfterRes
     }
   }, [reserving, isFixture, fixtureReserveReason, fixtureAfterReserve, load]);
 
-  const handleSignOut = isFixture ? undefined : signOut;
+  // Signing out of the Your Day workspace returns to the Your Day landing page (the standard dashboard keeps its own).
+  const handleSignOut = isFixture ? undefined : () => { signingOut.current = true; return signOut({ redirectTo: LANDING_PATH }); };
 
   if (state.status === 'ready' && state.data) {
     return (
@@ -110,6 +116,7 @@ export default function YourDayWorkspaceClient({ fixture = null, fixtureAfterRes
         notice={notice}
         onDismissNotice={() => setNotice(null)}
         onSignOut={handleSignOut}
+        sharing={!isFixture /* the QR code and link need a real campaign link, which a fixture doesn't have */}
       />
     );
   }

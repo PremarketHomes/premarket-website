@@ -90,7 +90,7 @@ describe('leadership fixture matches the API contract', () => {
     expect(sum(d.countries, 'campaigns')).toBe(o.campaignsCreated);
     expect(sum(d.weekly, 'campaigns')).toBe(o.campaignsCreated);
     expect(d.activation.at(-1).cumulative).toBe(o.campaignsCreated);
-    expect(o.sponsorship.valueUtilised).toEqual({ amount: o.sponsorship.redeemed * 200, currency: 'AUD' });
+    expect(o.sponsorship.valueUtilised).toEqual({ amount: o.sponsorship.redeemed * 199, currency: 'AUD' });
     expect(o.sponsorship.redeemed + o.sponsorship.reserved + o.sponsorship.remaining).toBe(o.sponsorship.cap);
     // Regions: at least one suppressed group, and no named region under minGroup.
     expect(d.regions.some((r) => r.suppressedGroup)).toBe(true);
@@ -137,7 +137,8 @@ describe('money is always shown in its own currency', () => {
     const dollars = [...text.matchAll(/(.{0,2})\$\d/g)].map((m) => m[1]);
     expect(dollars.length).toBeGreaterThan(0);
     dollars.forEach((prefix) => expect(prefix.endsWith('A') || prefix.endsWith('NZ')).toBe(true));
-    expect(text).toContain('A$17,600');
+    expect(text).toContain('A$17,512'); // 88 × A$199
+    expect(screen.getByTestId('leadership-value-note').textContent).toContain('100 × A$199 = A$19,900 in total');
     const pricing = container.querySelector('#pricing');
     expect(pricing.textContent).not.toMatch(/\$\d/);
   });
@@ -166,7 +167,7 @@ describe('leadership dashboard rendering', () => {
     expect(screen.getByText(YOURDAY.conceptNotice)).toBeTruthy();
     expect(screen.getAllByTestId('synthetic-badge').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Harcourts').length).toBeGreaterThan(0);
-    for (const h of ['Participation and utilisation', 'Buyer engagement', 'Activation and weekly performance', 'Australia and New Zealand', 'Regional breakdown', 'Buyer pricing sentiment', 'Agents who consented to be named', 'Notes and definitions']) {
+    for (const h of ['Participation and utilisation', 'Buyer engagement', 'Activation and weekly performance', 'Australia and New Zealand', 'Regional breakdown', 'Buyer pricing sentiment', 'Leading Your Day Agents', 'Notes and definitions']) {
       expect(screen.getByRole('heading', { name: h })).toBeTruthy();
     }
     expect(screen.getByText('Buyer sentiment is not a valuation.')).toBeTruthy();
@@ -219,9 +220,46 @@ describe('leadership dashboard rendering', () => {
     expect(aud.textContent).toContain('Median gap');
   });
 
-  it('hides the consented agents section when there are none', () => {
+  it('hides the leaderboard when there is nobody to show', () => {
     render(createElement(LeadershipIntelligenceView, { data: { ...leadershipFixture(), topAgents: [] } }));
-    expect(screen.queryByText('Agents who consented to be named')).toBeNull();
+    expect(screen.queryByText('Leading Your Day Agents')).toBeNull();
+  });
+
+  it('Leading Your Day Agents: photo (or initials), name, office, country, campaigns, opinions, views, registered buyers', () => {
+    const data = leadershipFixture();
+    data.topAgents[0] = { ...data.topAgents[0], avatarUrl: 'https://cdn.example/agent-a.jpg' };
+    data.topAgents[1] = { ...data.topAgents[1], avatarUrl: 'javascript:alert(1)' };
+    const { container } = render(createElement(LeadershipIntelligenceView, { data }));
+    const board = screen.getByTestId('leading-agents');
+    const table = board.querySelector('table');
+    expect([...table.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Rank', 'Agent', 'Office', 'Country', 'Campaigns activated', 'Price opinions', 'Views', 'Registered buyers']);
+    const first = table.querySelector('tbody tr');
+    expect(first.textContent).toContain(data.topAgents[0].name);
+    expect(first.textContent).toContain(data.topAgents[0].office);
+    expect(first.querySelector('img').getAttribute('src')).toBe('https://cdn.example/agent-a.jpg');
+    // An unsafe URL never becomes an image: initials instead.
+    const second = table.querySelectorAll('tbody tr')[1];
+    expect(second.querySelector('img')).toBeNull();
+    expect(second.textContent).toMatch(/SA/);
+    for (const k of ['campaigns', 'priceOpinions', 'views', 'registrations']) expect(first.textContent).toContain(String(data.topAgents[0][k]));
+    // Never a buyer, an opinion amount or a vendor: no money at all in the leaderboard.
+    expect(board.textContent).not.toMatch(/\$\d/);
+    expect(container.querySelector('#agents').textContent).toMatch(/never a buyer, an individual opinion or a vendor/);
+  });
+
+  it('a single-country leader sees only that country’s agents', () => {
+    for (const grant of ['AU', 'NZ']) {
+      const d = leadershipFixture({ grant });
+      expect(d.topAgents.length).toBeGreaterThan(0);
+      expect(d.topAgents.every((a) => a.country === grant)).toBe(true);
+      cleanup();
+      render(createElement(LeadershipIntelligenceView, { data: d }));
+      const rows = [...screen.getByTestId('leading-agents').querySelectorAll('tbody tr')];
+      expect(rows.every((r) => r.textContent.includes(grant === 'AU' ? 'Australia' : 'New Zealand'))).toBe(true);
+    }
+    const all = leadershipFixture({ grant: 'ALL' });
+    expect(new Set(all.topAgents.map((a) => a.country))).toEqual(new Set(['AU', 'NZ']));
+    expect(all.topAgents.length).toBeLessThanOrEqual(10);
   });
 });
 

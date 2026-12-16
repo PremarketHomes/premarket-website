@@ -245,9 +245,9 @@ describe('dates and figures', () => {
     expect(au.rows[1].value).toMatch(/20 March 2027/);
     expect(W.eventDatesView(event, 'NZ').rows[0].value).toMatch(/27 March 2027/);
   });
-  it('value A$200, pay $0', () => {
-    expect(W.sponsorshipFigures(fx('reserved'))).toMatchObject({ value: 'A$200', payable: '$0', limit: 1, used: 0 });
-    expect(W.sponsorshipFigures(null)).toMatchObject({ value: 'A$200', payable: '$0' });
+  it('value A$199, pay $0', () => {
+    expect(W.sponsorshipFigures(fx('reserved'))).toMatchObject({ value: 'A$199', payable: '$0', limit: 1, used: 0 });
+    expect(W.sponsorshipFigures(null)).toMatchObject({ value: 'A$199', payable: '$0' });
     expect(W.placesLine(fx('approved').event)).toBe('37 of 100 sponsored places remaining');
     expect(W.placesLine({ placesRemaining: 0, sponsorship: { cap: 100 } })).toMatch(/All 100/);
     expect(W.placesLine({})).toBeNull();
@@ -300,7 +300,7 @@ describe('each screen’s key copy', () => {
     view(fx('approved'), { onReserve });
     expect(screen.getByRole('heading', { name: 'Reserve your sponsored campaign' })).toBeTruthy();
     const strip = within(screen.getByTestId('value-strip'));
-    expect(strip.getByText('A$200')).toBeTruthy();
+    expect(strip.getByText('A$199')).toBeTruthy();
     expect(strip.getByText('$0')).toBeTruthy();
     expect(screen.getByText('37 of 100 sponsored places remaining')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Reserve my sponsored campaign/ }));
@@ -324,7 +324,7 @@ describe('each screen’s key copy', () => {
     view(data);
     expect(screen.getByRole('heading', { name: /sponsored place is reserved/ })).toBeTruthy();
     const strip = within(screen.getByTestId('value-strip'));
-    expect(strip.getByText('Sponsored value').nextSibling.textContent).toBe('A$200');
+    expect(strip.getByText('Sponsored value').nextSibling.textContent).toBe('A$199');
     expect(strip.getByText('You pay').nextSibling.textContent).toBe('$0');
     expect(screen.getByTestId('reservation-expiry').textContent).toBe(W.formatLocalDateTime(data.allocations[0].expiresAt, 'AU'));
     expect(screen.getByTestId('reservation-expiry').textContent).toMatch(/AEDT$/);
@@ -369,7 +369,8 @@ describe('each screen’s key copy', () => {
     data.campaigns[0] = { ...data.campaigns[0], metrics: { ...data.campaigns[0].metrics, buyerEmail: 'buyer@example.com' }, buyers: [{ name: 'Jane Buyer', phone: '0400 000 000' }] };
     const { container } = view(data);
     expect(container.textContent).not.toMatch(/buyer@example\.com|Jane Buyer|0400 000 000/);
-    expect(container.textContent).not.toMatch(/HPH|\$199|\$349/);
+    // No HPH pricing or wording. (A$199 is the Your Day standard campaign value, so a bare "$199" is still never shown.)
+    expect(container.textContent).not.toMatch(/HPH|\$349|(^|[^A])\$199/);
   });
 
   it('synthetic badge only for synthetic data', () => {
@@ -421,11 +422,30 @@ function serve({ me, reserve }) {
 }
 
 describe('YourDayWorkspaceClient', () => {
-  it('signed out: sends to login with returnTo=/dashboard/yourday, no API call', async () => {
+  it('signed out: sends to the Your Day sign-in (which returns to the workspace by default), no API call', async () => {
     authState = { user: null, loading: false, signOut: mocks.signOut };
     render(h(YourDayWorkspaceClient));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login?returnTo=%2Fdashboard%2Fyourday'));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/yourday/sign-in'));
     expect(mocks.authFetch).not.toHaveBeenCalled();
+  });
+
+  it('signing out of the workspace returns to the Your Day landing page, not a login page', async () => {
+    mocks.authFetch.mockResolvedValue(res(200, fx('approved', Date.now())));
+    const { rerender } = render(h(YourDayWorkspaceClient));
+    await screen.findByRole('heading', { name: 'Reserve your sponsored campaign' });
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/ }));
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectTo: '/yourday' });
+    // The session ends: the sign-in guard must not fire on the way out.
+    authState = { user: null, loading: false, signOut: mocks.signOut };
+    rerender(h(YourDayWorkspaceClient));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it('a roster-prepared agent who has not activated goes to activation', async () => {
+    mocks.authFetch.mockResolvedValue(res(200, { ...fx('approved', Date.now()), participant: { ...fx('approved', Date.now()).participant, status: 'invited' } }));
+    render(h(YourDayWorkspaceClient));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/yourday/activate'));
   });
 
   it('waits for auth before doing anything', () => {
@@ -537,6 +557,6 @@ describe('/dashboard/yourday page', () => {
   it('an unknown fixture value is ignored (the real, signed-in page)', async () => {
     authState = { user: null, loading: false, signOut: mocks.signOut };
     render(await YourDayWorkspacePage({ searchParams: Promise.resolve({ fixture: '1' }) }));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/login?returnTo=%2Fdashboard%2Fyourday'));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/yourday/sign-in'));
   });
 });

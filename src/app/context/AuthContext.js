@@ -6,6 +6,7 @@ import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
 import * as Sentry from '@sentry/nextjs';
 import { auth } from '../firebase/clientApp';
 import { fetchUserData } from './fetchUserData';
+import { getSafeReturnTo } from '../utils/safeRedirect';
 
 const AuthContext = createContext();
 
@@ -68,13 +69,15 @@ export function AuthProvider({ children }) {
 
   const router = useRouter();
 
-  const signOut = useCallback(async () => {
+  // `redirectTo` (optional, a same-site path): where to land afterwards. Only the Your Day screens pass one (they
+  // return to the Your Day landing page); everything else keeps the standard behaviour (the home page).
+  const signOut = useCallback(async ({ redirectTo } = {}) => {
     try {
       clearCachedProfile();
       await firebaseSignOut(auth);
       setUser(null);
       setUserData(null);
-      router.push('/');
+      router.push(getSafeReturnTo(redirectTo) || '/');
     } catch (err) {
       console.error('Error signing out:', err);
     }

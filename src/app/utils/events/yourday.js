@@ -8,6 +8,8 @@
  * Nothing about Your Day is hardcoded elsewhere: shared code takes an event definition from EVENTS.
  */
 
+import { YOURDAY_BRANDING } from './yourdayBranding';
+
 export const YOURDAY_ID = 'yourday-2027';
 
 export const YOURDAY = Object.freeze({
@@ -15,19 +17,21 @@ export const YOURDAY = Object.freeze({
   slug: 'yourday',
   name: 'Harcourts Your Day 2027',
   shortName: 'Your Day',
+  // Branding is managed centrally in yourdayBranding.js (the single source for every Your Day surface). These three
+  // keep their existing shapes for the pages that read them.
   partner: Object.freeze({
-    name: 'Harcourts',
+    name: YOURDAY_BRANDING.partner.name,
     // No Harcourts logo is used until Harcourts supplies and approves one: the page shows a text wordmark instead
     // (same rule as office landing pages: never an invented or unapproved logo).
-    logo: null,
+    logo: YOURDAY_BRANDING.partner.logo,
   }),
   // Proposed partnership concept: shown on every co-branded screen until Harcourts approves the branding.
-  conceptNotice: 'Proposed partnership concept: subject to Harcourts approval. Not a public offer.',
+  conceptNotice: YOURDAY_BRANDING.conceptNotice,
   brand: Object.freeze({
-    navy: '#001f49', // HPH design language
-    blue: '#00aeef',
-    ink: '#0b1b33',
-    gold: '#c9a227',
+    navy: YOURDAY_BRANDING.colors.navy, // HPH design language
+    blue: YOURDAY_BRANDING.colors.blue,
+    ink: YOURDAY_BRANDING.colors.ink,
+    gold: YOURDAY_BRANDING.colors.gold,
   }),
   countries: Object.freeze({
     AU: Object.freeze({ code: 'AU', name: 'Australia', currency: 'AUD', timezone: 'Australia/Sydney', locale: 'en-AU' }),
@@ -35,7 +39,9 @@ export const YOURDAY = Object.freeze({
   }),
   sponsorship: Object.freeze({
     cap: 100,
-    valueAmount: 200,
+    // The standard Premarket campaign price (A$199) is the value of each sponsored campaign: 100 × A$199 = A$19,900,
+    // presented as "approximately A$20,000" only where the exact figure is also shown (see landing.js headlineTotal).
+    valueAmount: 199,
     valueCurrency: 'AUD',
     payableAmount: 0,
     perAgentLimit: 1, // no office or geographic quotas: places are first come, first served across AU and NZ
@@ -48,7 +54,13 @@ export const YOURDAY = Object.freeze({
     AU: Object.freeze({ registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' }),
     NZ: Object.freeze({ registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' }),
   }),
-  termsVersion: 'yourday-2027-draft-1',
+  // draft-2 (2026-12-16): A$199 value; participation includes being named in Harcourts leadership reporting (no
+  // individual opt-out toggle). Bump this whenever the terms text changes: agents then accept the new version.
+  termsVersion: 'yourday-2027-draft-2',
+  // Terms versions whose text discloses that participating agents are named (name, photo, office, country, campaign
+  // totals) in authorised Harcourts leadership reporting. An agent who accepted an EARLIER version is named only if
+  // they opted in under it (their recorded `leadershipNameConsent`), so no earlier choice is ever overridden.
+  namedReportingTermsVersions: Object.freeze(['yourday-2027-draft-2']),
 });
 
 export const EVENTS = Object.freeze({ [YOURDAY_ID]: YOURDAY });

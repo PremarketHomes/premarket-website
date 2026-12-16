@@ -16,6 +16,20 @@ import BrandMark from '../BrandMark';
  * exactly like a "Powered by Stripe"/"Built on Shopify" badge would.
  */
 export default function PremarketBadge({ variant = 'header', className = '' }) {
+  // "subtle": the quiet header attribution used on an event-branded campaign (a central event brand), where the event's
+  // lockup leads and Premarket is present but understated. Every other campaign keeps the "header" variant.
+  if (variant === 'subtle') {
+    return (
+      <span className={`inline-flex items-center gap-1.5 text-slate-400 ${className}`} data-testid="premarket-badge-subtle">
+        <span className="text-[10px] sm:text-[11px] uppercase tracking-wider hidden sm:inline">Powered by</span>
+        <span className="inline-flex items-center gap-1.5">
+          <BrandMark size={16} />
+          <span className="font-semibold text-slate-600 text-sm tracking-tight">Premarket</span>
+        </span>
+      </span>
+    );
+  }
+
   if (variant === 'footer') {
     return (
       <span className={`inline-flex items-center gap-2 text-slate-400 ${className}`}>

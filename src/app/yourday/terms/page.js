@@ -44,6 +44,14 @@ function sections() {
       body: [
         `Premarket proposes to sponsor up to ${v.cap} Your Day property campaigns for Harcourts agents in ${countries}.`,
         `Each sponsored campaign covers Premarket’s standard campaign fee for one property campaign, a standard value of ${v.value}. The sponsorship does not cover any other marketing, advertising or third-party costs connected with the property.`,
+        `The total sponsorship value is ${v.total} (${v.calculation}), described in summary material as approximately ${v.headline.amount}. Values are in Australian dollars for agents in both countries.`,
+      ],
+    },
+    {
+      id: 'prepared',
+      title: 'Your prepared Your Day workspace',
+      body: [
+        'Premarket prepares each participating agent’s Your Day workspace, including the Harcourts Your Day branding, campaign templates, reports, sharing assets and QR codes. Agents do not configure branding for sponsored campaigns, and Your Day branding applies only to Your Day campaigns: an agent’s or office’s existing Premarket branding is not changed.',
       ],
     },
     {
@@ -85,11 +93,20 @@ function sections() {
       ],
     },
     {
+      id: 'leadership',
+      title: 'Harcourts leadership reporting and leaderboards',
+      body: [
+        'Taking part in Your Day includes being shown in Your Day leadership reporting to authorised Harcourts leaders, including the “Leading Your Day Agents” leaderboard. This shows your profile photo (if you have added one), your name, your office, your country and your Your Day campaign totals: campaigns activated, genuine buyer price opinions, campaign views and registered buyers.',
+        'Leaders see agents only in the countries they are authorised for: Australian leadership sees Australian agents, New Zealand leadership sees New Zealand agents, and combined leadership sees both.',
+        'Leadership reporting never includes buyer identities or contact details, individual buyer price opinions, vendor details or property addresses.',
+        'If you have a privacy concern about being shown, contact Premarket before you accept these terms. Your privacy rights under the applicable privacy laws of Australia and New Zealand are not affected.',
+      ],
+    },
+    {
       id: 'privacy',
       title: 'Buyer privacy',
       body: [
         'Buyer identities are never shown alongside the prices they suggest. Price opinions are reported anonymously, and buyer registrations are kept as separate records.',
-        'Reporting to Harcourts leadership is aggregated. It never includes buyer identities or contact details, individual price opinions, vendor details or property addresses. An agent’s name appears in event leaderboards only if the agent has agreed to it.',
       ],
     },
     {

@@ -8,14 +8,15 @@ import {
   MessageSquareText, Send, ShieldCheck, Ticket, UserCheck, UserPlus, Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { buildLoginUrl } from '../../utils/loginRedirect';
 import { YOURDAY } from '../../utils/events/yourday';
 import {
   PUBLIC_EVENT_URL, REGISTER_PATH, TERMS_PATH, sponsorshipView, countriesLabel, placesLabel, keyDatesView, TBC,
 } from '../_lib/landing';
+import { SIGN_IN_PATH } from '../_lib/auth';
 import { YourDayHeader, YourDayFooter, YourDayLockup, btn } from './YourDayChrome';
 
-const SIGN_IN_URL = buildLoginUrl(REGISTER_PATH);
+// The Your Day branded sign-in (never the generic Premarket login page).
+const SIGN_IN_URL = SIGN_IN_PATH;
 
 // Entrance motion: CSS only (no JavaScript needed to show the content), and none at all for reduced motion.
 const MOTION_CSS = `
@@ -69,7 +70,9 @@ export default function YourDayLanding() {
   const statusPill = live && STATUS_PILL[live.status];
 
   const secondaryCta = user
-    ? { href: REGISTER_PATH, label: 'View my registration' }
+    // Through the branded sign-in, which sends a signed-in account to its own Your Day home (activation, workspace or
+    // leadership dashboard).
+    ? { href: SIGN_IN_URL, label: 'Open my Your Day dashboard' }
     : { href: SIGN_IN_URL, label: 'Already on Premarket? Sign in' };
 
   return (
@@ -79,7 +82,7 @@ export default function YourDayLanding() {
         Skip to content
       </a>
       <YourDayHeader>
-        <Link href={secondaryCta.href} className={`${btn.headerLink} hidden sm:inline-flex`}>{user ? 'My registration' : 'Sign in'}</Link>
+        <Link href={secondaryCta.href} className={`${btn.headerLink} inline-flex`} data-testid="yd-header-sign-in">{user ? 'My dashboard' : 'Sign in'}</Link>
         <Link href={REGISTER_PATH} className={btn.headerCta}>Register</Link>
       </YourDayHeader>
 
@@ -111,8 +114,11 @@ export default function YourDayLanding() {
               </p>
 
               <h1 id="yd-hero-title" className="yd-rise yd-d1 mt-7 font-semibold">
-                <span className="block text-[4.4rem] leading-[0.92] tracking-[-0.05em] text-(--yd-blue) sm:text-[7rem] lg:text-[8.5rem]">
-                  {view.total}
+                {view.headline.approximate && (
+                  <><span data-testid="yd-headline-approx" className="mb-2 block text-xl font-medium tracking-[-0.01em] text-white/80 sm:text-2xl">Approximately</span>{' '}</>
+                )}
+                <span data-testid="yd-headline-amount" className="block text-[4.4rem] leading-[0.92] tracking-[-0.05em] text-(--yd-blue) sm:text-[7rem] lg:text-[8.5rem]">
+                  {view.headline.amount}
                 </span>{' '}
                 <span className="mt-4 block text-[1.85rem] leading-[1.12] tracking-[-0.025em] sm:text-5xl">in campaign sponsorship.</span>{' '}
                 {/* Wraps only between the two phrases, never inside "Australia and New Zealand". */}
@@ -174,12 +180,16 @@ export default function YourDayLanding() {
                   Each sponsored campaign carries Premarket&rsquo;s standard campaign value of {view.value}, and
                   Premarket covers all of it. There is nothing to pay for the vendor, the agent or the office.
                 </p>
+                <p data-testid="yd-exact-total" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-700">
+                  <span className="font-semibold text-(--yd-navy)">Exact sponsorship value: {view.total}</span>
+                  <span className="block text-sm text-slate-600">{view.calculation}, with {view.payable} payable per sponsored campaign.</span>
+                </p>
               </div>
             </div>
             <ul className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
               {[
                 { Icon: Ticket, title: `Up to ${view.cap} sponsored campaigns`, body: `Shared across ${countries}, allocated to approved agents while places remain.` },
-                { Icon: CircleDollarSign, title: `${view.value} standard value each`, body: `${view.total} in campaign sponsorship in total, provided by Premarket.` },
+                { Icon: CircleDollarSign, title: `${view.value} standard value each`, body: `${view.total} in campaign sponsorship in total (${view.product}), provided by Premarket.` },
                 { Icon: BadgeCheck, title: `${view.payable} to vendors, agents and offices`, body: 'Nothing is charged for a sponsored campaign, to anyone.' },
                 { Icon: UserCheck, title: view.perAgentLimit === 1 ? 'One per agent, initially' : `${view.perAgentLimit} per agent, initially`, body: 'Each approved agent can activate one sponsored campaign to start with.' },
               ].map(({ Icon, title, body }) => (

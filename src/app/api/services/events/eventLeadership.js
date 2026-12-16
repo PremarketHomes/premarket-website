@@ -4,8 +4,13 @@
  * Built field by field (an explicit allowlist; nothing is spread from a stored record), from event-attributed campaigns
  * only, using the shared definitions in eventMetrics.js. It never contains: buyer identities or contact details,
  * individual opinion amounts, vendor information, property addresses or ids, unrelated campaigns, agent sign-in
- * activity, or Premarket financials beyond the sponsorship value. Agent names appear only for agents who consented AND
- * when the viewer's grant allows named reporting.
+ * activity, or Premarket financials beyond the sponsorship value.
+ *
+ * "Leading Your Day Agents": participating agents are named (photo, name, office, country and their Your Day campaign
+ * totals) because the participation terms they accepted disclose it (`namedReportingTermsVersions` in the event
+ * definition); there is no individual opt-out toggle. An agent who accepted an EARLIER terms version is named only if
+ * they opted in under it (`leadershipNameConsent`), so no earlier choice is overridden. A grant can still switch
+ * named reporting off for one leadership account (`namedAgentReporting: false`); it is on by default.
  *
  * Access: `eventLeadershipGrants/{eventId}_{uid}` (server-only), re-read on every request; a grant names the countries
  * the account may see. A superAdmin may view everything (for administration and demonstrations).
@@ -17,6 +22,7 @@
  */
 import { COLL, EventError, grantDocId, toMs } from './eventStore';
 import { isLiveReservation, placeSummary } from './eventLedger';
+import { PLACEHOLDER_AVATAR_URL } from '../../../utils/avatar';
 
 export const MIN_GROUP = 3;
 export const MIN_PRICE_CAMPAIGNS = 5;
@@ -39,7 +45,25 @@ export async function requireEventLeadership(db, { eventId, uid, config }) {
   if (!g || g.status !== 'active') throw new EventError('Forbidden', 403, 'no-grant');
   const allowed = (Array.isArray(g.countries) ? g.countries : []).filter((c) => config.countries.includes(c));
   if (!allowed.length) throw new EventError('Forbidden', 403, 'no-grant');
-  return { allowed, canCombine: allowed.length > 1, namedAgentReporting: g.namedAgentReporting === true, role: 'leadership' };
+  return { allowed, canCombine: allowed.length > 1, namedAgentReporting: g.namedAgentReporting !== false, role: 'leadership' };
+}
+
+/** How many agents "Leading Your Day Agents" lists (per selection), and only agents with a genuine price opinion. */
+export const LEADERBOARD_SIZE = 10;
+
+/** Pure: may this participant be named in leadership reporting, under the terms they accepted? */
+export function namedInReporting(p, termsVersions = []) {
+  if (!p) return false;
+  if (typeof p.termsVersion === 'string' && termsVersions.includes(p.termsVersion)) return true;
+  return p.leadershipNameConsent === true; // an explicit opt-in under earlier terms is still honoured
+}
+
+/** Pure: a profile photo URL that is safe to hand to an <img>: https, or (staging) a small inline image; else null. */
+export function safeAvatarUrl(url, { placeholder = null } = {}) {
+  if (typeof url !== 'string' || !url || url === placeholder) return null;
+  if (/^https:\/\/[^\s"'<>]+$/i.test(url) && url.length <= 2048) return url;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) && url.length <= 120000) return url;
+  return null;
 }
 
 /** Which countries a request may see: 'ALL' only with combined access; otherwise one allowed country. */
@@ -223,22 +247,36 @@ export function buildLeadershipPayload({ config, campaigns, participants, places
     pricing.disabledReason = 'Pricing sentiment is switched off until auction pricing requirements are confirmed.';
   }
 
-  // Named agents: consent AND grant permission; top 6; only agents with at least one price opinion.
+  // "Leading Your Day Agents": participating agents named under their accepted terms (namedInReporting), within the
+  // viewer's countries, when the grant allows named reporting (the default). Ranked by genuine price opinions, then
+  // registered buyers, then views; only agents with at least one price opinion; top LEADERBOARD_SIZE. Per-agent
+  // TOTALS only: never a buyer, an opinion amount, a vendor or an address.
   let topAgents = [];
   if (access.namedAgentReporting) {
-    const consenting = new Set(parts.filter((p) => p.leadershipNameConsent === true && names[p.uid]).map((p) => p.uid));
+    const termsVersions = config.namedReportingTermsVersions || [];
+    const named = new Set(parts.filter((p) => namedInReporting(p, termsVersions) && names[p.uid]).map((p) => p.uid));
     const perAgent = new Map();
     counted.forEach((x) => {
-      if (!consenting.has(x.attribution.agentUid)) return;
-      const a = perAgent.get(x.attribution.agentUid) || { campaigns: 0, priceOpinions: 0, registrations: 0, country: x.attribution.country };
-      a.campaigns += 1; a.priceOpinions += x.figures.priceOpinions; a.registrations += x.figures.registrations;
+      if (!named.has(x.attribution.agentUid)) return;
+      const a = perAgent.get(x.attribution.agentUid) || { campaigns: 0, priceOpinions: 0, registrations: 0, views: 0, country: x.attribution.country };
+      a.campaigns += 1; a.priceOpinions += x.figures.priceOpinions; a.registrations += x.figures.registrations; a.views += x.figures.views;
       perAgent.set(x.attribution.agentUid, a);
     });
     topAgents = [...perAgent.entries()]
       .filter(([, a]) => a.priceOpinions > 0)
-      .sort(([ua, a], [ub, b]) => b.priceOpinions - a.priceOpinions || b.registrations - a.registrations || ua.localeCompare(ub))
-      .slice(0, 6)
-      .map(([uid, a], i) => ({ rank: i + 1, name: names[uid].name, office: names[uid].office || null, country: a.country, campaigns: a.campaigns, priceOpinions: a.priceOpinions }));
+      .sort(([ua, a], [ub, b]) => b.priceOpinions - a.priceOpinions || b.registrations - a.registrations || b.views - a.views || ua.localeCompare(ub))
+      .slice(0, LEADERBOARD_SIZE)
+      .map(([uid, a], i) => ({
+        rank: i + 1,
+        name: names[uid].name,
+        avatarUrl: names[uid].avatarUrl || null,
+        office: names[uid].office || null,
+        country: a.country,
+        campaigns: a.campaigns,
+        priceOpinions: a.priceOpinions,
+        views: a.views,
+        registrations: a.registrations,
+      }));
   }
 
   return {
@@ -291,17 +329,31 @@ export async function getLeadershipView(db, { eventId, uid, country, config, loa
   ]);
   const participants = partSnap.docs.map((d) => {
     const p = d.data();
-    return { uid: p.uid, status: p.status, country: p.country, officeKey: p.officeKey, leadershipNameConsent: p.leadershipNameConsent === true, declaredOffice: p.declaredOffice };
+    return {
+      uid: p.uid, status: p.status, country: p.country, officeKey: p.officeKey, termsVersion: p.termsVersion || null,
+      leadershipNameConsent: p.leadershipNameConsent === true, declaredOffice: p.declaredOffice,
+    };
   });
   const names = {};
   if (access.namedAgentReporting) {
-    const consenting = participants.filter((p) => p.leadershipNameConsent && p.status === 'approved');
-    const snaps = consenting.length ? await db.getAll(...consenting.map((p) => db.collection('users').doc(p.uid))) : [];
+    // Profiles are read only for agents who can be named, in the countries this viewer may see.
+    const termsVersions = config.namedReportingTermsVersions || [];
+    const named = participants.filter((p) => p.status === 'approved' && selection.countries.includes(p.country) && namedInReporting(p, termsVersions));
+    const snaps = named.length ? await db.getAll(...named.map((p) => db.collection('users').doc(p.uid))) : [];
     snaps.forEach((s, i) => {
       if (!s.exists) return;
       const u = s.data();
+      // An existing Premarket leaderboard preference is respected, never overridden: an agent whose account says
+      // showLeaderboard: false is counted in the totals but not named.
+      if (u.showLeaderboard === false) return;
       const name = `${u.firstName || ''} ${u.lastName || ''}`.trim();
-      if (name) names[s.id] = { name, office: consenting[i].declaredOffice?.name || null };
+      if (name) {
+        names[s.id] = {
+          name,
+          office: named[i].declaredOffice?.name || null,
+          avatarUrl: safeAvatarUrl(u.avatar, { placeholder: PLACEHOLDER_AVATAR_URL }),
+        };
+      }
     });
   }
   const allocations = allocSnap.docs.map((d) => { const a = d.data(); return { status: a.status, expiresAtMs: a.expiresAtMs, country: a.country }; });

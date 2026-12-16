@@ -66,6 +66,20 @@ const NZ_AREAS = [
 ];
 const PHOTOS = ['hero-exterior-hd.jpg', 'interior-living.jpg', 'daytime-exterior.jpg', 'hero-exterior.jpg'];
 
+/**
+ * Agents prepared from a (synthetic) Harcourts roster, through the real roster import: new Premarket accounts with no
+ * password until the agent opens their activation link. The links go in the private logins file.
+ */
+export const ROSTER_NEW = [
+  { firstName: 'Ruby', lastName: 'Roster (synthetic)', tag: 'roster-au', officeName: 'Demo Office Brisbane (synthetic)', officeCity: 'Brisbane', country: 'AU', entitlement: '' },
+  { firstName: 'Nikau', lastName: 'Roster (synthetic)', tag: 'roster-nz', officeName: 'Demo Office Auckland (synthetic)', officeCity: 'Auckland', country: 'NZ', entitlement: '' },
+];
+
+// Privacy examples among the synthetic agents (both counted in every total, never named on the leaderboard):
+// one who switched the leaderboard off on their account, and one who joined under the earlier terms without opting in.
+export const LEADERBOARD_OFF_UID = 'yd_au_02';
+export const EARLIER_TERMS_UID = 'yd_au_04';
+
 /** The cast. `state`: redeemed (campaign created daysAgo), reserved (place held now), applied, declined, none. */
 export function buildCast() {
   const r = prng(2027);
@@ -94,7 +108,8 @@ export const DEMO_LOGINS = [
   { uid: 'yd_demo_au', tag: 'demo-au', firstName: 'Sarah', lastName: 'Demo (AU)', role: 'agent', country: 'AU', area: AU_AREAS[2], state: 'reserved', note: 'AU agent, place reserved: create the sponsored campaign live' },
   { uid: 'yd_demo_nz', tag: 'demo-nz', firstName: 'Tama', lastName: 'Demo (NZ)', role: 'agent', country: 'NZ', area: NZ_AREAS[0], state: 'reserved', note: 'NZ agent, place reserved: NZ address, NZD, Pacific/Auckland time' },
   { uid: 'yd_demo_live', tag: 'demo-live', firstName: 'Emma', lastName: 'Demo (results)', role: 'agent', country: 'AU', area: AU_AREAS[0], state: 'redeemed', daysAgo: 12, strong: true, note: 'AU agent with a live sponsored campaign and results' },
-  { uid: 'yd_demo_office', tag: 'demo-office', firstName: 'Daniel', lastName: 'Demo (office)', role: 'agent', country: 'AU', area: AU_AREAS[3], state: 'none', officeId: 'stg_office', note: 'Existing office agent, not yet applied: apply from /yourday (office membership unchanged)' },
+  { uid: 'yd_demo_office', tag: 'demo-office', firstName: 'Daniel', lastName: 'Demo (office)', role: 'agent', country: 'AU', area: AU_AREAS[3], state: 'none', officeId: 'stg_office', note: 'Existing office agent, not on the roster: the streamlined registration at /yourday/register (office membership unchanged)' },
+  { uid: 'yd_demo_existing', tag: 'demo-existing', firstName: 'Grace', lastName: 'Demo (existing agent)', role: 'agent', country: 'AU', area: AU_AREAS[4], state: 'roster', note: 'Existing Premarket agent on the Harcourts roster: activation link below → sign in with THIS password (never reset) → photo → terms' },
   { uid: 'yd_lead_all', tag: 'lead-all', firstName: 'Leadership', lastName: 'AU + NZ (demo)', role: 'leadership', countries: ['AU', 'NZ'], note: 'Harcourts leadership, both countries: /dashboard/yourday/leadership' },
   { uid: 'yd_lead_au', tag: 'lead-au', firstName: 'Leadership', lastName: 'Australia (demo)', role: 'leadership', countries: ['AU'], note: 'Harcourts leadership, Australia only' },
   { uid: 'yd_lead_nz', tag: 'lead-nz', firstName: 'Leadership', lastName: 'New Zealand (demo)', role: 'leadership', countries: ['NZ'], note: 'Harcourts leadership, New Zealand only' },
@@ -235,7 +250,8 @@ async function main() {
   const agentDoc = (p) => ({
     activeCampaigns: 0, availableCampaigns: 9999, buyerMetrics: { budget: 0, cashBuyer: false, investor: false },
     created: Timestamp.now(), phone: p.mobile || '+61400000000', companyName: `Demo Office ${p.area[1]} (synthetic)`,
-    pro: true, agent: true, active: true, roles: ['agent'], showLeaderboard: false, tags: ['synthetic'], updatedAt: Timestamp.now(),
+    // showLeaderboard: true is what every Premarket signup sets; one synthetic agent has it off (see LEADERBOARD_OFF_UID).
+    pro: true, agent: true, active: true, roles: ['agent'], showLeaderboard: p.uid !== LEADERBOARD_OFF_UID, tags: ['synthetic'], updatedAt: Timestamp.now(),
     ...(p.officeId ? { officeId: p.officeId } : {}),
   });
 
@@ -251,8 +267,8 @@ async function main() {
         : agentDoc({ ...d, mobile: d.country === 'NZ' ? '+64211234567' : '+61411222333' });
     const pw = await ensureUser({ uid: d.uid, email, firstName: d.firstName, lastName: d.lastName, doc });
     logins.push(`${email.padEnd(48)} ${pw || '(unchanged: already existed)'}    ${d.note}`);
-    // Only the AU + NZ demo account may see consenting agents' names, so the demo shows both modes.
-    if (d.role === 'leadership') await grantLeadership(db, { eventId: EVENT_ID, email, countries: d.countries, namedAgentReporting: d.uid === 'yd_lead_all', actorUid: 'yd_demo_admin' });
+    // "Leading Your Day Agents" is on for every leadership account (each sees its own countries only).
+    if (d.role === 'leadership') await grantLeadership(db, { eventId: EVENT_ID, email, countries: d.countries, namedAgentReporting: true, actorUid: 'yd_demo_admin' });
   }
 
   // 3. Agents through the real journey. Redeemed campaigns are dated in the past (enrolment time), so the weekly
@@ -263,17 +279,17 @@ async function main() {
   for (const p of people) {
     n += 1;
     if (!p.tag) await ensureUser({ uid: p.uid, email: p.email, firstName: p.firstName, lastName: p.lastName, doc: agentDoc(p) });
-    if (p.state === 'none') continue;
+    if (p.state === 'none' || p.state === 'roster') continue;
     const t0 = p.state === 'redeemed' ? nowMs - p.daysAgo * DAY - 3 * 3600000 : nowMs;
-    // About a third of agents (and the "results" demo agent) tick "leadership may see my name", so the named-agent
-    // section has something to show for a leadership account that is allowed to see it.
-    const nameConsent = p.strong === true || n % 3 === 0;
-    await applyToEvent(db, { eventId: EVENT_ID, uid: p.uid, nowMs: t0, input: { country: p.country, officeName: `Demo Office ${p.area[1]} (synthetic)`, officeCity: p.area[1], mobile: p.mobile, acceptTerms: true, termsVersion: YOURDAY.termsVersion, leadershipNameConsent: nameConsent } });
+    // Applying accepts the current participation terms, which include leadership reporting (no separate opt-in).
+    await applyToEvent(db, { eventId: EVENT_ID, uid: p.uid, nowMs: t0, input: { country: p.country, officeName: `Demo Office ${p.area[1]} (synthetic)`, officeCity: p.area[1], mobile: p.mobile, acceptTerms: true, termsVersion: YOURDAY.termsVersion } });
     // The service stamps appliedAt with the server clock; date it at the recorded (backdated) application time like the
     // rest. Read from the record, so a re-run keeps the first run's date.
     const partRef = db.collection(COLL.participants).doc(`${EVENT_ID}_${p.uid}`);
     const appliedAtMs = (await partRef.get()).data()?.appliedAtMs;
     if (Number.isFinite(appliedAtMs)) await partRef.update({ appliedAt: Timestamp.fromMillis(appliedAtMs) });
+    // Synthetic history: this one agent joined under the earlier draft terms and did not opt in to being named.
+    if (p.uid === EARLIER_TERMS_UID) await partRef.update({ termsVersion: 'yourday-2027-draft-1', leadershipNameConsent: false });
     if (p.state === 'applied') continue;
     const part = (await db.collection(COLL.participants).doc(`${EVENT_ID}_${p.uid}`).get()).data();
     if (p.state === 'declined') { if (part.status !== 'declined') await decideParticipant(db, { eventId: EVENT_ID, uid: p.uid, action: 'decline', actorUid: 'yd_demo_admin', nowMs: t0, autoReserve: false }); continue; }
@@ -304,14 +320,39 @@ async function main() {
     views += act.views.length; opinions += opinionRows.length; registrations += act.registrations.length;
   });
   await writer.close();
+
+  // 5. Prepared onboarding: a synthetic Harcourts roster through the real roster import (two new accounts and one
+  //    existing Premarket agent). Nothing is reserved until each agent activates. Activation links are shown once by
+  //    the import (a re-run issues fresh ones for anyone still waiting) and go only into the private logins file.
+  const { importRoster, reissueInvitation } = await load('../../src/app/api/services/events/eventInvitations.js');
+  const existingDemo = DEMO_LOGINS.find((d) => d.state === 'roster');
+  const rosterRows = [
+    ...ROSTER_NEW.map((r, i) => ({ line: i + 2, firstName: r.firstName, lastName: r.lastName, email: MAIL(r.tag), officeName: r.officeName, officeCity: r.officeCity, country: r.country, entitlement: r.entitlement })),
+    { line: ROSTER_NEW.length + 2, firstName: existingDemo.firstName, lastName: 'Demo', email: MAIL(existingDemo.tag), officeName: `Demo Office ${existingDemo.area[1]} (synthetic)`, officeCity: existingDemo.area[1], country: existingDemo.country },
+  ];
+  const roster = await importRoster(db, { eventId: EVENT_ID, rows: rosterRows, actorUid: 'yd_demo_admin', dryRun: false });
+  const activation = [];
+  for (const r of roster.results) {
+    if (!r.uid) { console.warn(`Roster row ${r.line}: ${r.outcome} ${JSON.stringify(r.errors || {})}`); continue; }
+    const isExisting = r.email === MAIL(existingDemo.tag);
+    // Tag prepared accounts so --remove finds them (their uids are random). The existing agent's account is left as is.
+    if (!isExisting) await db.collection('users').doc(r.uid).set({ demoSet: DEMO_SET, tags: ['synthetic', 'new', 'event-roster'] }, { merge: true });
+    let url = r.activationUrl || null;
+    if (!url && r.status === 'invited') url = (await reissueInvitation(db, { eventId: EVENT_ID, uid: r.uid, actorUid: 'yd_demo_admin' })).url;
+    const label = isExisting ? 'existing agent (signs in)' : 'new account (sets a password)';
+    activation.push(`${r.email.padEnd(48)} ${url ? `${label}: ${url.replace(/^https:\/\/premarket\.homes/, args.origin)}` : `already ${r.status}`}`);
+  }
   await db.collection(COLL.events).doc(EVENT_ID).set({ demoSeededAt: FieldValue.serverTimestamp() }, { merge: true });
 
-  console.log(`Seeded: ${created.length} sponsored campaigns, ${views} views, ${opinions} price opinions, ${registrations} registrations.`);
+  console.log(`Seeded: ${created.length} sponsored campaigns, ${views} views, ${opinions} price opinions, ${registrations} registrations; roster: ${roster.summary.newAccounts} new, ${roster.summary.existingAgents} existing, ${roster.summary.alreadyParticipating} already taking part.`);
   const text = [
     'Your Day 2027 STAGING demo logins (synthetic accounts, staging only; never production). Keep private.',
     `Project: ${args.project}   Created: ${new Date().toISOString()}`,
     'Passwords are shown once, when an account is first created.', '',
     ...logins, '',
+    'Activation links (Harcourts roster import; valid 14 days; each link is personal: treat like a password):',
+    ...activation, '',
+    `Leaderboard privacy examples: ${LEADERBOARD_OFF_UID} (leaderboard switched off on their account) and ${EARLIER_TERMS_UID} (earlier terms, did not opt in) are counted in totals but never named.`, '',
   ].join('\n');
   if (args.logins) { fs.writeFileSync(args.logins, text, { mode: 0o600 }); console.log(`Logins written to ${args.logins}`); } else console.log(text);
 }
@@ -325,14 +366,18 @@ async function removeAll({ db, auth }) {
     refs.push(db.collection('properties').doc(id), db.collection('propertyCharges').doc(id), db.collection('draftProperties').doc(id));
   }
   for (const c of ['propertyViews', 'offers', 'users']) (await db.collection(c).where('demoSet', '==', DEMO_SET).get()).docs.forEach((d) => refs.push(d.ref));
-  for (const c of [COLL.participants, COLL.allocations, COLL.campaigns, COLL.grants, COLL.audit, PLACES, COLL.counters]) {
+  for (const c of [COLL.participants, COLL.allocations, COLL.campaigns, COLL.grants, COLL.audit, PLACES, COLL.counters, COLL.invitations]) {
     (await db.collection(c).where('eventId', '==', EVENT_ID).get()).docs.forEach((d) => refs.push(d.ref));
   }
+  // Recovery throttle counters (staging-only, short-lived, keyed by hashes): all of them.
+  (await db.collection(COLL.throttle).get()).docs.forEach((d) => refs.push(d.ref));
+  // Accounts prepared by the roster import have random uids: found through their demoSet tag.
+  const rosterUids = (await db.collection('users').where('demoSet', '==', DEMO_SET).get()).docs.map((d) => d.id);
   refs.push(db.collection(COLL.events).doc(EVENT_ID));
   const writer = batchedWriter(db);
   refs.forEach((r) => writer.delete(r));
   await writer.close();
-  const uids = [...buildCast().map((c) => c.uid), ...DEMO_LOGINS.map((d) => d.uid)];
+  const uids = [...new Set([...buildCast().map((c) => c.uid), ...DEMO_LOGINS.map((d) => d.uid), ...rosterUids])];
   const out = await auth.deleteUsers(uids);
   console.log(`Removed ${refs.length} documents and ${out.successCount} demo accounts (${out.failureCount} not found).`);
 }

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Play, Pause, Square } from 'lucide-react';
-import { formatMoney } from '../../../../../utils/events/yourday';
+import { formatMoney, YOURDAY } from '../../../../../utils/events/yourday';
 import { card, label, btn, fmtInt, Pill, Panel, Table, CountryChip, COUNTRY_NAME, useAction, ConfirmAction } from '../../ui';
 
 const STATUS_COPY = {
@@ -90,7 +90,7 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
             <div>
               <p className={label}>Value utilised</p>
               <p className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{value.utilised ? formatMoney(value.utilised.amount, value.utilised.currency) : '–'}</p>
-              <p className="mt-1 text-xs text-slate-500">{formatMoney(event.sponsorship?.valueAmount ?? 200, event.sponsorship?.valueCurrency || 'AUD')} per sponsored campaign</p>
+              <p className="mt-1 text-xs text-slate-500">{formatMoney(event.sponsorship?.valueAmount ?? YOURDAY.sponsorship.valueAmount, event.sponsorship?.valueCurrency || 'AUD')} per sponsored campaign · {fmtInt(event.sponsorship?.cap ?? YOURDAY.sponsorship.cap)} × {formatMoney(event.sponsorship?.valueAmount ?? YOURDAY.sponsorship.valueAmount, 'AUD')} = {formatMoney((event.sponsorship?.cap ?? YOURDAY.sponsorship.cap) * (event.sponsorship?.valueAmount ?? YOURDAY.sponsorship.valueAmount), 'AUD')} in total</p>
             </div>
             <div>
               <p className={label}>Payable by agents</p>
@@ -101,8 +101,8 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
         </Panel>
 
         <Panel title="Applications" right={<button type="button" onClick={() => goTo('applications')} className="text-xs font-medium text-orange-600 hover:text-orange-700">Review applications</button>}>
-          <div className="grid grid-cols-4 gap-3">
-            {[['applied', 'Awaiting decision'], ['approved', 'Approved'], ['waitlisted', 'Waitlisted'], ['declined', 'Declined']].map(([k, name]) => (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {[['invited', 'Invited (roster)'], ['applied', 'Awaiting decision'], ['approved', 'Approved'], ['waitlisted', 'Waitlisted'], ['declined', 'Declined']].map(([k, name]) => (
               <button key={k} type="button" onClick={() => goTo('applications', k)} className="text-left rounded-lg border border-slate-100 hover:border-slate-300 p-3 transition-colors">
                 <p className="text-[11px] text-slate-500">{name}</p>
                 <p className={`mt-1 text-xl font-bold tabular-nums ${k === 'applied' && applications.applied > 0 ? 'text-blue-700' : 'text-slate-900'}`}>{fmtInt(applications[k] ?? 0)}</p>

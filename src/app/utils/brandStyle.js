@@ -59,6 +59,17 @@ export function computeEffectiveColors({ brand, agentData, previewBrand, teamCol
   return agentData?.brandColors || brand?.colors || null;
 }
 
+/** A campaign that Premarket's server attributed to an event (e.g. Harcourts Your Day 2027) takes the event's central
+ * colours (utils/events/yourdayBranding.js eventBrandColors) over the office, personal or team colours, for display
+ * only: no branding record is read differently or written. `colors` is computeEffectiveColors' result, returned
+ * unchanged when there is no event brand, so every other campaign keeps exactly today's look. The dashboard branding
+ * preview (`previewBrand`) still wins, as it does over everything else. */
+export function applyEventColors(colors, { eventColors, previewBrand } = {}) {
+  if (previewBrand) return colors;
+  if (eventColors?.primary) return eventColors;
+  return colors;
+}
+
 /** The agent's own personal logo upload wins over the inherited shared
  * brand's logo; falls back to `null` when neither exists. Same
  * `previewBrand` precedence reasoning as computeEffectiveColors. */

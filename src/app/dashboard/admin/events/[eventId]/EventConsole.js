@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ChevronRight, LayoutDashboard, ClipboardList, Ticket, Home, Crown, Mail, History, Settings,
+  ChevronRight, LayoutDashboard, ClipboardList, Ticket, Home, Crown, Mail, History, Settings, UserPlus, Palette,
 } from 'lucide-react';
 import { EVENTS } from '../../../../utils/events/yourday';
 import { eventApi, fixtureApi } from '../api';
@@ -16,13 +16,17 @@ import LeadershipAccessTab from './tabs/LeadershipAccessTab';
 import EmailsTab from './tabs/EmailsTab';
 import AuditTab from './tabs/AuditTab';
 import SettingsTab from './tabs/SettingsTab';
+import RosterTab from './tabs/RosterTab';
+import BrandingTab from './tabs/BrandingTab';
 
 export const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'roster', label: 'Roster', icon: UserPlus },
   { key: 'applications', label: 'Applications', icon: ClipboardList },
   { key: 'allocations', label: 'Allocations', icon: Ticket },
   { key: 'campaigns', label: 'Campaigns', icon: Home },
   { key: 'leadership', label: 'Leadership access', icon: Crown },
+  { key: 'branding', label: 'Branding', icon: Palette },
   { key: 'emails', label: 'Emails', icon: Mail },
   { key: 'audit', label: 'Audit', icon: History },
   { key: 'settings', label: 'Settings', icon: Settings },
@@ -105,6 +109,8 @@ export default function EventConsole({ eventId, fixture = null, initialTab = 'ov
       ) : !summary.data ? <Loading /> : (
         <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
           {tab === 'overview' && <OverviewTab {...shared} />}
+          {tab === 'roster' && <RosterTab {...shared} />}
+          {tab === 'branding' && <BrandingTab {...shared} />}
           {tab === 'applications' && <ApplicationsTab key={appStatus} {...shared} initialStatus={appStatus} />}
           {tab === 'allocations' && <AllocationsTab {...shared} />}
           {tab === 'campaigns' && <CampaignsTab {...shared} />}

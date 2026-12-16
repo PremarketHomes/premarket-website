@@ -44,7 +44,7 @@ export default function LeadershipAccessTab({ api, eventId }) {
                 cols={[
                   { key: 'name', label: 'Leader', className: 'whitespace-nowrap', render: (g) => <div><p className="font-medium text-slate-900">{g.name || 'Unnamed'}</p><p className="text-xs text-slate-500">{g.email}</p></div> },
                   { key: 'countries', label: 'Countries', render: (g) => <Countries list={g.countries} /> },
-                  { key: 'named', label: 'Agent names', render: (g) => <span className="text-xs text-slate-600" title="Whether consenting agents are named in this leader's report">{g.namedAgentReporting ? 'Shown' : 'Hidden'}</span> },
+                  { key: 'named', label: 'Leaderboard', render: (g) => <span className="text-xs text-slate-600" title="Whether this leader sees the “Leading Your Day Agents” leaderboard (on by default, for their countries only)">{g.namedAgentReporting ? 'Shown' : 'Switched off'}</span> },
                   { key: 'grantedAt', label: 'Granted', render: (g) => <span className="text-xs text-slate-600 whitespace-nowrap">{fmtDate(g.grantedAt)}</span> },
                   { key: 'status', label: 'Status', render: (g) => <Pill value={g.status} /> },
                   { key: 'actions', label: '', render: (g) => (g.status === 'revoked' ? null : <button type="button" disabled={!!pending} onClick={() => setRevoking(g)} className={btn.smallDanger}>Revoke</button>) },

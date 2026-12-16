@@ -40,7 +40,7 @@ const PILL = {
   // event status
   preview: 'bg-slate-100 text-slate-600', open: 'bg-emerald-50 text-emerald-700 ring-emerald-200', paused: 'bg-amber-50 text-amber-700 ring-amber-200', closed: 'bg-slate-100 text-slate-600',
   // participant status
-  applied: 'bg-blue-50 text-blue-700', approved: 'bg-emerald-50 text-emerald-700', waitlisted: 'bg-amber-50 text-amber-700',
+  invited: 'bg-violet-50 text-violet-700', applied: 'bg-blue-50 text-blue-700', approved: 'bg-emerald-50 text-emerald-700', waitlisted: 'bg-amber-50 text-amber-700',
   declined: 'bg-red-50 text-red-700', withdrawn: 'bg-slate-100 text-slate-500', removed: 'bg-slate-100 text-slate-500',
   // allocation status
   reserved: 'bg-blue-50 text-blue-700', redeemed: 'bg-emerald-50 text-emerald-700', expired: 'bg-slate-100 text-slate-500', released: 'bg-slate-100 text-slate-500', revoked: 'bg-red-50 text-red-700',

@@ -30,6 +30,7 @@
 import { adminDb } from '../../firebase/adminApp';
 import { FieldValue } from 'firebase-admin/firestore';
 import { countryOf } from '../../utils/campaignCountry';
+import { EVENTS } from '../../utils/events/yourday';
 
 // $200 (or whatever settings/invoicing.pricePerListing is set to) is the
 // GST-INCLUSIVE total an agency is charged per property — confirmed
@@ -895,7 +896,10 @@ export async function recordPropertyCharge(property) {
     const a = attribution.data();
     const exclusion = await buildSponsorshipExclusion({
       propertyId, propertyAddress: property.formattedAddress || property.address, agentUserId,
-      eventId: a.eventId, allocationId: a.allocationId, valueAmount: a.sponsorshipValue?.amount, valueCurrency: a.sponsorshipValue?.currency,
+      eventId: a.eventId, allocationId: a.allocationId,
+      // The value snapshotted on the attribution; the event definition only if that snapshot is somehow missing.
+      valueAmount: a.sponsorshipValue?.amount ?? (Object.prototype.hasOwnProperty.call(EVENTS, a.eventId) ? EVENTS[a.eventId].sponsorship.valueAmount : undefined),
+      valueCurrency: a.sponsorshipValue?.currency,
       reason: 'Sponsored event campaign (record restored by the billing sweep). Not billable.',
     });
     try {
@@ -1062,24 +1066,32 @@ export async function buildPromoExclusion({ propertyId, propertyAddress, agentUs
 /**
  * The billing record for a SPONSORED EVENT campaign (e.g. Harcourts Your Day): the same shape as the charge it would
  * otherwise get (so admin screens read it like any other), created already 'excluded' in the same transaction as the
- * campaign and its event attribution. The sponsorship VALUE (A$200) is recorded separately from the PAYABLE amount
+ * campaign and its event attribution. The sponsorship VALUE (A$199) is recorded separately from the PAYABLE amount
  * ($0): `sponsorship.payableAmount` is always 0 and the record is never pending, never swept, never put in an invoice
  * run and never sent to Xero. Like a promotion, it is a real campaign: `testCampaign` is not set, so it counts in
  * reporting (including the office's own HPH reporting, if that office takes part).
  */
-export async function buildSponsorshipExclusion({ propertyId, propertyAddress, agentUserId, eventId, allocationId, valueAmount = 200, valueCurrency = 'AUD', reason }) {
+export async function buildSponsorshipExclusion({ propertyId, propertyAddress, agentUserId, eventId, allocationId, valueAmount, valueCurrency = 'AUD', reason }) {
   if (!propertyId || !agentUserId || !eventId || !allocationId) throw new Error('buildSponsorshipExclusion: missing arguments');
+  // The value comes from the event definition (A$199 for Your Day 2027); there is deliberately no default here, so a
+  // stale constant can never be recorded. It is a snapshot: later changes to the event value never rewrite it.
+  if (!Number.isFinite(Number(valueAmount)) || Number(valueAmount) <= 0) throw new Error('buildSponsorshipExclusion: missing sponsorship value');
   const charge = await resolveChargeForAgent(
     { propertyId, propertyAddress, agentUserId, propertyCreatedAt: new Date() },
     { recordOnly: true },
   );
   return {
     ...charge,
+    // The amounts this excluded record shows (e.g. in admin "Excluded" totals) are the SPONSORSHIP value (A$199), not
+    // whatever the live per-listing price happens to be, so a sponsored campaign always reads as an A$199 campaign
+    // waived in full. Display only: the record is excluded, so nothing is ever billed, and the live price is untouched.
+    pricePerListing: Number(valueAmount),
+    ...computeChargeAmounts(Number(valueAmount), typeof charge.gstRate === 'number' ? charge.gstRate : DEFAULT_GST_RATE),
     status: 'excluded',
     sponsorship: {
       eventId,
       allocationId,
-      valueAmount: Number(valueAmount) || 200,
+      valueAmount: Number(valueAmount),
       valueCurrency: valueCurrency || 'AUD',
       payableAmount: 0,
     },

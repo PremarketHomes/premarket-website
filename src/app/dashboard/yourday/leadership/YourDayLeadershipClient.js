@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { authFetch } from '../../../utils/authFetch';
-import { loginUrlForCurrentPage } from '../../../utils/loginRedirect';
 import { YOURDAY_ID } from '../../../utils/events/yourday';
+import { yourDaySignInUrl, LANDING_PATH } from '../../../yourday/_lib/auth';
 import LeadershipIntelligenceView, { PageChrome } from './LeadershipIntelligenceView';
 
 const COUNTRY = new Set(['ALL', 'AU', 'NZ']);
@@ -52,6 +52,7 @@ export default function YourDayLeadershipClient({ fixtures = null, fixtureState 
   const [state, setState] = useState({ status: fixture ? 'ready' : 'loading', data: fixture ? fixture('ALL') : null });
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
+  const signingOut = useRef(false);
 
   const load = useCallback(async (wanted) => {
     const n = ++seq.current;
@@ -83,7 +84,9 @@ export default function YourDayLeadershipClient({ fixtures = null, fixtureState 
     if (fixtures) return;
     if (authLoading) return;
     if (!uid) {
-      router.replace(loginUrlForCurrentPage());
+      // Signing out goes to the Your Day landing page; otherwise a signed-out visitor goes to the Your Day sign-in.
+      if (signingOut.current) return;
+      router.replace(yourDaySignInUrl(`${window.location.pathname}${window.location.search}`));
       return;
     }
     load(country);
@@ -97,7 +100,7 @@ export default function YourDayLeadershipClient({ fixtures = null, fixtureState 
     load(c);
   };
 
-  const handleSignOut = fixtures ? undefined : signOut;
+  const handleSignOut = fixtures ? undefined : () => { signingOut.current = true; return signOut({ redirectTo: LANDING_PATH }); };
 
   if (fixtureState === 'denied' || state.status === 'denied') return <AccessDenied onSignOut={handleSignOut} />;
   if (state.status === 'ready' && state.data) {

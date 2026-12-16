@@ -146,8 +146,8 @@ function UtilisationCard({ sponsorship }) {
         <p className="text-sm text-slate-600">Sponsorship value utilised</p>
         <p className="text-xl font-semibold text-[#001f49] tabular-nums">{value}</p>
       </div>
-      <p className="mt-1 text-xs text-slate-500">
-        {formatMoney(YOURDAY.sponsorship.valueAmount, YOURDAY.sponsorship.valueCurrency)} per sponsored campaign, always counted in Australian dollars. The cap is one pool of places shared by Australia and New Zealand.
+      <p className="mt-1 text-xs text-slate-500" data-testid="leadership-value-note">
+        {formatMoney(YOURDAY.sponsorship.valueAmount, YOURDAY.sponsorship.valueCurrency)} per sponsored campaign ({fmtInt(cap)} × {formatMoney(YOURDAY.sponsorship.valueAmount, YOURDAY.sponsorship.valueCurrency)} = {formatMoney(cap * YOURDAY.sponsorship.valueAmount, YOURDAY.sponsorship.valueCurrency)} in total), {formatMoney(YOURDAY.sponsorship.payableAmount, YOURDAY.sponsorship.valueCurrency)} payable, always counted in Australian dollars. The cap is one pool of places shared by Australia and New Zealand.
       </p>
     </div>
   );
@@ -374,46 +374,79 @@ function PricingMethod({ pricing, thresholds }) {
   );
 }
 
-/* ─────────────────────────── Consented agents ─────────────────────────── */
+/* ─────────────────────────── Leading Your Day Agents ─────────────────────────── */
 
-function TopAgents({ agents, multiCountry }) {
+const initialsOf = (name) => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
+/** The agent's profile photo (an https URL or, on staging, a small inline image), else their initials. */
+function AgentAvatar({ name, url, size = 'md' }) {
+  const dim = size === 'sm' ? 'h-9 w-9 text-xs' : 'h-10 w-10 text-sm';
+  const safe = typeof url === 'string' && (/^https:\/\//.test(url) || /^data:image\/(jpeg|png|webp);base64,/.test(url));
+  return (
+    <span className={`${dim} shrink-0 overflow-hidden rounded-full bg-[#001f49] text-white font-semibold flex items-center justify-center ring-2 ring-white shadow-sm`} aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {safe ? <img src={url} alt="" className="h-full w-full object-cover" loading="lazy" referrerPolicy="no-referrer" /> : initialsOf(name)}
+    </span>
+  );
+}
+
+const AGENT_COLS = [
+  ['campaigns', 'Campaigns activated'],
+  ['priceOpinions', 'Price opinions'],
+  ['views', 'Views'],
+  ['registrations', 'Registered buyers'],
+];
+
+function TopAgents({ agents }) {
   const th = `${eyebrow} font-semibold py-3 px-4`;
   return (
-    <div className={`${card} overflow-hidden`}>
-      <ol className="sm:hidden divide-y divide-slate-100" aria-label="Agents who consented to be named">
+    <div className={`${card} overflow-hidden`} data-testid="leading-agents">
+      <ol className="sm:hidden divide-y divide-slate-100" aria-label="Leading Your Day Agents">
         {agents.map((a) => (
-          <li key={`m-${a.rank}-${a.name}`} className="px-4 py-3.5 flex items-center gap-3">
-            <span className="w-6 text-sm tabular-nums text-slate-500 shrink-0">{a.rank}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-[#0b1b33]">{a.name}</p>
-              <p className="text-xs text-slate-500">{a.office}{multiCountry ? ` · ${countryName(a.country)}` : ''} · {fmtInt(a.campaigns)} campaign{a.campaigns === 1 ? '' : 's'}</p>
+          <li key={`m-${a.rank}-${a.name}`} className="px-4 py-3.5">
+            <div className="flex items-center gap-3">
+              <span className="w-5 text-sm tabular-nums text-slate-500 shrink-0">{a.rank}</span>
+              <AgentAvatar name={a.name} url={a.avatarUrl} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-[#0b1b33]">{a.name}</p>
+                <p className="text-xs text-slate-500">{a.office || 'Harcourts'} · {countryName(a.country)}</p>
+              </div>
             </div>
-            <p className="text-right shrink-0"><span className="block text-lg font-semibold tabular-nums text-[#001f49] leading-none">{fmtInt(a.priceOpinions)}</span><span className="text-[10px] text-slate-500">opinions</span></p>
+            <dl className="mt-2.5 ml-8 grid grid-cols-4 gap-2 text-center">
+              {AGENT_COLS.map(([k, label]) => (
+                <div key={k} className="rounded-lg bg-slate-50 px-1 py-1.5">
+                  <dt className="text-[10px] leading-tight text-slate-500">{label}</dt>
+                  <dd className={`mt-0.5 text-sm tabular-nums ${k === 'priceOpinions' ? 'font-semibold text-[#001f49]' : 'text-slate-700'}`}>{fmtInt(a[k])}</dd>
+                </div>
+              ))}
+            </dl>
           </li>
         ))}
       </ol>
       <div className="hidden sm:block overflow-x-auto">
-        <table className="w-full text-sm min-w-[560px]">
-          <caption className="sr-only">Agents who consented to be named, ranked by price opinions</caption>
+        <table className="w-full text-sm min-w-[760px]">
+          <caption className="sr-only">Leading Your Day Agents, ranked by genuine buyer price opinions</caption>
           <thead className="bg-slate-50/70 border-b border-slate-200">
             <tr>
               <th scope="col" className={`${th} text-left w-14`}>Rank</th>
               <th scope="col" className={`${th} text-left`}>Agent</th>
               <th scope="col" className={`${th} text-left`}>Office</th>
-              {multiCountry && <th scope="col" className={`${th} text-left`}>Country</th>}
-              <th scope="col" className={`${th} text-right`}>Campaigns</th>
-              <th scope="col" className={`${th} text-right`}>Price opinions</th>
+              <th scope="col" className={`${th} text-left`}>Country</th>
+              {AGENT_COLS.map(([k, label]) => <th key={k} scope="col" className={`${th} text-right`}>{label}</th>)}
             </tr>
           </thead>
           <tbody>
             {agents.map((a) => (
               <tr key={`${a.rank}-${a.name}`} className="border-b border-slate-100 last:border-b-0">
                 <td className="py-3 px-4 tabular-nums text-slate-500">{a.rank}</td>
-                <th scope="row" className="py-3 px-4 text-left font-medium text-[#0b1b33]">{a.name}</th>
-                <td className="py-3 px-4 text-slate-600">{a.office}</td>
-                {multiCountry && <td className="py-3 px-4 text-slate-600">{countryName(a.country)}</td>}
-                <td className="py-3 px-4 text-right tabular-nums">{fmtInt(a.campaigns)}</td>
-                <td className="py-3 px-4 text-right tabular-nums font-semibold text-[#001f49]">{fmtInt(a.priceOpinions)}</td>
+                <th scope="row" className="py-3 px-4 text-left font-medium text-[#0b1b33]">
+                  <span className="flex items-center gap-3"><AgentAvatar name={a.name} url={a.avatarUrl} />{a.name}</span>
+                </th>
+                <td className="py-3 px-4 text-slate-600">{a.office || 'Harcourts'}</td>
+                <td className="py-3 px-4 text-slate-600">{countryName(a.country)}</td>
+                {AGENT_COLS.map(([k]) => (
+                  <td key={k} className={`py-3 px-4 text-right tabular-nums ${k === 'priceOpinions' ? 'font-semibold text-[#001f49]' : ''}`}>{fmtInt(a[k])}</td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -453,7 +486,7 @@ export function PageChrome({ children, onSignOut, synthetic }) {
           <div className="flex items-center gap-2 shrink-0">
             {synthetic && <SyntheticBadge className="hidden md:inline-flex" />}
             {onSignOut && (
-              <button type="button" onClick={onSignOut} className="flex items-center gap-2 px-2.5 py-2 text-[13px] text-white/75 hover:text-white">
+              <button type="button" onClick={onSignOut} aria-label="Sign out" data-testid="yd-sign-out" className="flex items-center gap-2 px-2.5 py-2 text-[13px] text-white/75 hover:text-white">
                 <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 <span className="hidden sm:inline">Sign out</span>
               </button>
@@ -553,8 +586,8 @@ export default function LeadershipIntelligenceView({ data, onCountryChange, onSi
           </Section>
 
           {topAgents.length > 0 && (
-            <Section id="agents" eyebrowText="Recognition" title="Agents who consented to be named" subtitle="Only agents who agreed to be named in leadership reporting appear here, ranked by genuine price opinions. Everyone else is counted in the totals above but never named.">
-              <TopAgents agents={topAgents} multiCountry={multiCountry} />
+            <Section id="agents" eyebrowText="Leaderboard" title="Leading Your Day Agents" subtitle={`Participating ${multiCountry ? 'Australian and New Zealand' : data.scope?.selected === 'NZ' ? 'New Zealand' : 'Australian'} agents, ranked by genuine buyer price opinions, then registered buyers. Campaign totals only: never a buyer, an individual opinion or a vendor.`}>
+              <TopAgents agents={topAgents} />
             </Section>
           )}
 

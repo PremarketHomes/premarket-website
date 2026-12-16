@@ -6,6 +6,7 @@ import Toggle from '../../../components/Toggle';
 import { fmtDateTime, Panel, Table, Pill, Loading, LoadError, Empty, useLoad, useAction, ConfirmAction } from '../../ui';
 
 const NOTIFICATION_COPY = {
+  activationInvitation: ['Activation invitation', 'To each agent prepared from the Harcourts roster, with their personal activation link. While off, copy links from the Roster tab instead.'],
   applicationReceived: ['Application received', 'To the agent, confirming their application.'],
   applicationApproved: ['Application approved', 'To the agent, when a superadmin approves them.'],
   applicationDeclined: ['Application declined', 'To the agent, when their application is declined.'],

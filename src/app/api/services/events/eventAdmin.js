@@ -37,7 +37,7 @@ export async function getAdminOverview(db, eventId) {
   const places = await placeSummary(db, eventId, config);
   const parts = partSnap.docs.map((d) => d.data());
   const atts = attSnap.docs.map((d) => d.data());
-  const applications = { applied: 0, approved: 0, waitlisted: 0, declined: 0, withdrawn: 0, removed: 0 };
+  const applications = { invited: 0, applied: 0, approved: 0, waitlisted: 0, declined: 0, withdrawn: 0, removed: 0 };
   parts.forEach((p) => { applications[p.status] = (applications[p.status] || 0) + 1; });
 
   const byCountry = config.countries.map((country) => ({
@@ -250,7 +250,7 @@ export async function listGrants(db, eventId) {
   return {
     grants: grants.map((g) => ({
       uid: g.uid, name: nameOf(users.get(g.uid)), email: users.get(g.uid)?.email || g.email || null,
-      countries: g.countries || [], namedAgentReporting: g.namedAgentReporting === true,
+      countries: g.countries || [], namedAgentReporting: g.namedAgentReporting !== false, // on unless switched off
       grantedAt: toIso(g.grantedAt), status: g.status,
     })).sort((a, b) => (b.grantedAt || '').localeCompare(a.grantedAt || '')),
     invitations: [],
@@ -262,7 +262,7 @@ export async function listGrants(db, eventId) {
  * campaigns are untouched). A new email gets a leadership-only account (no office, no agent role, no billing) and a
  * one-time password set-up link, sent through the normal email path (on staging it is recorded, never sent).
  */
-export async function grantLeadership(db, { eventId, email, countries, namedAgentReporting = false, actorUid, sendSetupLink }) {
+export async function grantLeadership(db, { eventId, email, countries, namedAgentReporting = true, actorUid, sendSetupLink }) {
   const def = eventDefinition(eventId);
   const addr = String(email || '').trim().toLowerCase();
   if (!EMAIL_RE.test(addr)) throw new EventError('Enter a valid email address.', 400, 'invalid-email');
@@ -278,8 +278,8 @@ export async function grantLeadership(db, { eventId, email, countries, namedAgen
   }
   const ref = db.collection(COLL.grants).doc(grantDocId(eventId, user.uid));
   await db.runTransaction(async (tx) => {
-    tx.set(ref, { eventId, uid: user.uid, email: addr, countries: allowed, namedAgentReporting: namedAgentReporting === true, status: 'active', grantedBy: actorUid, grantedAt: FieldValue.serverTimestamp() });
-    auditEntry(db, { eventId, action: 'leadership.granted', actorUid, actorRole: 'superAdmin', target: { uid: user.uid }, detail: { countries: allowed, namedAgentReporting: namedAgentReporting === true, newAccount: created } }, tx);
+    tx.set(ref, { eventId, uid: user.uid, email: addr, countries: allowed, namedAgentReporting: namedAgentReporting !== false, status: 'active', grantedBy: actorUid, grantedAt: FieldValue.serverTimestamp() });
+    auditEntry(db, { eventId, action: 'leadership.granted', actorUid, actorRole: 'superAdmin', target: { uid: user.uid }, detail: { countries: allowed, namedAgentReporting: namedAgentReporting !== false, newAccount: created } }, tx);
   });
   if (created && typeof sendSetupLink === 'function') {
     try { await sendSetupLink({ uid: user.uid, email: addr }); } catch (e) { console.error('leadership setup link failed:', e?.message); }

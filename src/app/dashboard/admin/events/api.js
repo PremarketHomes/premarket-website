@@ -43,6 +43,8 @@ export function eventApi(eventId) {
     leadership: () => req('/leadership'),
     leadershipAction: (body) => req('/leadership', { method: 'POST', body }),
     outbox: () => req('/outbox'),
+    outboxEmail: (id) => req(`/outbox?id=${encodeURIComponent(id)}`),
+    roster: (body) => req('/roster', { method: 'POST', body }),
   };
 }
 
@@ -66,5 +68,9 @@ export function fixtureApi(fx) {
     leadership: () => copy(fx.leadership),
     leadershipAction: write,
     outbox: () => copy(fx.outbox),
+    outboxEmail: () => copy({ html: '<p>Fixture preview: no email body.</p>' }),
+    roster: (body) => copy(body?.action === 'reissue'
+      ? { fixture: true, activationUrl: null }
+      : { fixture: true, dryRun: body?.action !== 'import', summary: { total: (body?.rows || []).length, newAccounts: (body?.rows || []).length, existingAgents: 0, alreadyParticipating: 0, errors: 0 }, results: (body?.rows || []).map((r, i) => ({ line: r.line || i + 2, email: r.email, name: `${r.firstName} ${r.lastName}`, country: r.country, office: r.officeName, outcome: 'new-account' })) }),
   };
 }

@@ -16,61 +16,84 @@ import { after } from 'next/server';
 import { adminDb } from '../../../firebase/adminApp';
 import { sendEmail } from '../resendService';
 import { claim, checkRecipientEligibility } from '../notificationService';
-import { wrapEmail, heading, greeting, p, lead, ctaButton, detailList, infoBox, signature, esc, BASE_URL } from '../emailTemplates';
+import { esc } from '../emailTemplates';
 import { eventDefinition, loadEvent, EVENT_EMAIL_TYPES } from './eventStore';
+import { renderYourDayEmail } from './yourdayEmailLayout';
+import { publicOrigin } from './eventOrigin';
+import { renderActivationInvitation } from './eventAccountEmails';
 
-const fmtDate = (ms, country) => new Intl.DateTimeFormat(country === 'NZ' ? 'en-NZ' : 'en-AU', {
+// The central Harcourts Your Day email layout, for other Your Day emails (account activation, password recovery).
+export { renderYourDayEmail };
+
+// A missing or unreadable time gives '' rather than throwing (only the reservation emails use one, and always pass it).
+const fmtDate = (ms, country) => (Number.isFinite(ms) ? new Intl.DateTimeFormat(country === 'NZ' ? 'en-NZ' : 'en-AU', {
   timeZone: country === 'NZ' ? 'Pacific/Auckland' : 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
-}).format(new Date(ms));
+}).format(new Date(ms)) : '');
 
-/** Pure: subject + html for one email type. `ctx` = { firstName, email, country, expiresAtMs, address, propertyId }. */
+/**
+ * Pure: subject + html (+ text) for one email type, in the central Harcourts Your Day layout (yourdayEmailLayout.js).
+ * `ctx` = { firstName, email, country, expiresAtMs, address, propertyId }.
+ */
 export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027')) {
-  const dash = `${BASE_URL}/dashboard/yourday`;
+  // The activation invitation carries a personal link, so it is sent by eventAccountEmails.sendActivationInvitationOnce;
+  // here it renders a preview only (with a placeholder link).
+  if (type === 'activationInvitation') {
+    return renderActivationInvitation({ existingAccount: false, url: `${publicOrigin()}/${def.slug}/activate?t=PREVIEW`, expiresAtMs: Date.now() + 14 * 864e5, ...ctx }, def);
+  }
+  const dash = `${publicOrigin()}/dashboard/yourday`;
   const value = `A$${def.sponsorship.valueAmount}`;
-  const concept = `<p style="margin:16px 0 0 0;font-size:12px;color:#64748b;">${esc(def.conceptNotice)}</p>`;
-  const T = {
+  const TEMPLATES = {
     applicationReceived: {
       subject: `We’ve received your ${def.shortName} application`,
-      body: `${heading('Application received')}${greeting(esc(ctx.firstName))}${lead(`Thanks for applying to take part in ${esc(def.name)}.`)}
-        ${p('We’ll confirm your participation shortly. Once approved, you’ll be able to reserve your sponsored Premarket campaign from your Your Day workspace.')}
-        ${ctaButton('Open my Your Day workspace', dash)}`,
+      heading: 'Application received',
+      paragraphs: [
+        `Thanks for applying to take part in ${def.name}.`,
+        'We’ll confirm your participation shortly. Once approved, you’ll be able to reserve your sponsored Premarket campaign from your Your Day workspace.',
+      ],
+      cta: { label: 'Open my Your Day workspace', url: dash },
     },
     applicationApproved: {
       subject: `You’re in: ${def.shortName} with Premarket`,
-      body: `${heading('You’re approved')}${greeting(esc(ctx.firstName))}${lead(`Your participation in ${esc(def.name)} has been approved.`)}
-        ${p(`Your sponsored Premarket campaign (${value} value, nothing to pay) is ready to reserve from your workspace.`)}
-        ${ctaButton('Reserve my sponsored campaign', dash)}`,
+      heading: 'You’re approved',
+      paragraphs: [
+        `Your participation in ${def.name} has been approved.`,
+        `Your sponsored Premarket campaign (${value} value, nothing to pay) is ready to reserve from your workspace.`,
+      ],
+      cta: { label: 'Reserve my sponsored campaign', url: dash },
     },
     allocationConfirmed: {
       subject: `Your sponsored ${def.shortName} campaign is reserved`,
-      body: `${heading('Your place is reserved')}${greeting(esc(ctx.firstName))}${lead('Your sponsored Premarket campaign is reserved for you.')}
-        ${detailList([['Value', `${value} (sponsored)`], ['You pay', '$0'], ['Create your campaign by', esc(fmtDate(ctx.expiresAtMs, ctx.country))]])}
-        ${infoBox(p('If your campaign isn’t created by then, the place is released so another agent can use it.'))}
-        ${ctaButton('Create my campaign', dash)}`,
+      heading: 'Your place is reserved',
+      paragraphs: ['Your sponsored Premarket campaign is reserved for you.'],
+      details: [['Value', `${value} (sponsored)`], ['You pay', '$0'], ['Create your campaign by', fmtDate(ctx.expiresAtMs, ctx.country)]],
+      cta: { label: 'Create my campaign', url: dash },
+      afterCta: ['If your campaign isn’t created by then, the place is released so another agent can use it.'],
     },
     reservationExpiring: {
       subject: `Reminder: your ${def.shortName} place is held until ${fmtDate(ctx.expiresAtMs, ctx.country)}`,
-      body: `${heading('Your reserved place is about to expire')}${greeting(esc(ctx.firstName))}
-        ${p(`Your sponsored campaign place is held until <strong>${esc(fmtDate(ctx.expiresAtMs, ctx.country))}</strong>. Create your campaign before then to keep it.`)}
-        ${ctaButton('Create my campaign', dash)}`,
+      heading: 'Your reserved place is about to expire',
+      paragraphs: [{ html: `Your sponsored campaign place is held until <strong>${esc(fmtDate(ctx.expiresAtMs, ctx.country))}</strong>. Create your campaign before then to keep it.` }],
+      cta: { label: 'Create my campaign', url: dash },
     },
     campaignActivated: {
       subject: `Your ${def.shortName} campaign is set up`,
-      body: `${heading('Your sponsored campaign is set up')}${greeting(esc(ctx.firstName))}
-        ${p(`Your Premarket campaign for <strong>${esc(ctx.address || 'your property')}</strong> has been created as part of ${esc(def.name)}. It is sponsored, so there is nothing to pay.`)}
-        ${p('Share your campaign link with buyers to start collecting price opinions and registrations.')}
-        ${ctaButton('View my campaign', `${BASE_URL}/dashboard/yourday`)}`,
+      heading: 'Your sponsored campaign is set up',
+      paragraphs: [
+        { html: `Your Premarket campaign for <strong>${esc(ctx.address || 'your property')}</strong> has been created as part of ${esc(def.name)}. It is sponsored, so there is nothing to pay.` },
+        'Your Harcourts Your Day buyer page, QR code and share message are ready for you in your workspace. Share your campaign link with buyers to start collecting price opinions and registrations.',
+      ],
+      cta: { label: 'View my campaign', url: dash },
     },
-  }[type];
+  };
+  const T = Object.prototype.hasOwnProperty.call(TEMPLATES, type) ? TEMPLATES[type] : null;
   if (!T) throw new Error(`Unknown event email type: ${type}`);
-  const html = wrapEmail({
-    previewText: T.subject,
-    bodyHTML: `${T.body}${signature()}${concept}`,
+  return renderYourDayEmail({
+    ...T,
+    greetingName: ctx.firstName || 'there',
     recipientEmail: ctx.email,
-    reason: `you applied to take part in ${def.name} on Premarket`,
+    reason: `You’re receiving this because you applied to take part in ${def.name} on Premarket.`,
     orgLabel: ctx.country === 'NZ' ? 'Premarket' : 'Premarket Australia',
   });
-  return { subject: T.subject, html };
 }
 
 /**
@@ -79,6 +102,7 @@ export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027'
  */
 export async function sendEventEmailOnce({ eventId, type, uid, key, ctx = {} }) {
   if (!EVENT_EMAIL_TYPES.includes(type)) return { sent: false, reason: 'unknown-type' };
+  if (type === 'activationInvitation') return { sent: false, reason: 'use-sendActivationInvitationOnce' };
   const config = await loadEvent(adminDb, eventId);
   if (config.notifications?.[type] !== true) return { sent: false, reason: 'type-off' };
   const userSnap = await adminDb.collection('users').doc(uid).get();

@@ -5,26 +5,20 @@ import Link from 'next/link';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import {
-  ArrowRight, BadgeCheck, CircleAlert, CircleCheck, Clock, Eye, EyeOff, Info, LoaderCircle, ShieldCheck, Ticket,
+  ArrowRight, BadgeCheck, CircleCheck, Clock, Eye, EyeOff, Info, LoaderCircle, ShieldCheck, Ticket,
 } from 'lucide-react';
 import { auth, db } from '../../firebase/clientApp';
 import { useAuth } from '../../context/AuthContext';
 import { authFetch } from '../../utils/authFetch';
-import { buildLoginUrl } from '../../utils/loginRedirect';
 import { YOURDAY } from '../../utils/events/yourday';
 import {
   ME_URL, APPLY_URL, REGISTER_PATH, TERMS_PATH, DIAL_CODES, dialCodeFor, groupDigits, splitStoredPhone, sponsorshipView,
   countriesLabel, placesLabel, validateAccount, validateApplication, buildNewUserDoc, buildApplyBody, authErrorCopy,
-  registrationView, statusCopy, ineligibleCopy,
+  registrationView, statusCopy, ineligibleCopy, LEADERSHIP_REPORTING_SUMMARY,
 } from '../_lib/landing';
 import { YourDayHeader, YourDayFooter, btn } from './YourDayChrome';
-
-const SIGN_IN_PAGE = buildLoginUrl(REGISTER_PATH);
-
-const INPUT =
-  'w-full rounded-xl border bg-white px-4 py-3 text-[15px] text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-(--yd-navy) focus:ring-4 focus:ring-(--yd-blue)/25';
-const inputClass = (invalid) => `${INPUT} ${invalid ? 'border-red-600' : 'border-slate-300'}`;
-const LABEL = 'block text-sm font-semibold text-slate-800';
+import { inputClass, LABEL, Busy, ErrorText, Alert, useFocusOnMount, Field, describedBy } from './ydForm';
+import { FORGOT_PATH } from '../_lib/auth';
 
 /* ───────────── page ───────────── */
 
@@ -156,51 +150,6 @@ function RegisterAside({ view, event, step }) {
 }
 
 /* ───────────── shared bits ───────────── */
-
-function Busy({ label }) {
-  return (
-    <div className="flex items-center justify-center gap-3 py-16 text-slate-600" role="status" aria-live="polite">
-      <LoaderCircle className="h-5 w-5 animate-spin motion-reduce:animate-none text-(--yd-navy)" aria-hidden="true" />
-      {label}…
-    </div>
-  );
-}
-
-function ErrorText({ id, children }) {
-  if (!children) return null;
-  return <p id={id} className="mt-1.5 text-sm font-medium text-red-700">{children}</p>;
-}
-
-function Alert({ tone = 'error', children }) {
-  const styles = tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-sky-200 bg-sky-50 text-slate-800';
-  const Icon = tone === 'error' ? CircleAlert : Info;
-  return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={`flex gap-3 rounded-xl border p-4 text-sm leading-relaxed ${styles}`}>
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <div>{children}</div>
-    </div>
-  );
-}
-
-/** Focus a screen's heading when it appears, so keyboard and screen-reader users land on the new content. */
-function useFocusOnMount() {
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
-  return ref;
-}
-
-function Field({ id, label, error, hint, children }) {
-  return (
-    <div>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      {hint && <p id={`${id}-hint`} className="mt-1 text-sm text-slate-600">{hint}</p>}
-      <div className="mt-2">{children}</div>
-      <ErrorText id={`${id}-error`}>{error}</ErrorText>
-    </div>
-  );
-}
-
-const describedBy = (id, { error, hint } = {}) => [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
 
 function MobileInput({ id, dialCode, mobile, onDial, onMobile, error, autoComplete = 'tel-national' }) {
   return (
@@ -422,9 +371,7 @@ function SignIn({ prefillEmail }) {
         {busy ? <><LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Signing in…</> : <>Sign in and continue <ArrowRight className="h-4 w-4" aria-hidden="true" /></>}
       </button>
       <p className="text-center text-sm text-slate-600">
-        Forgotten your password, or prefer the main sign-in page?{' '}
-        <Link href={SIGN_IN_PAGE} className={btn.textLink}>Sign in on Premarket</Link>
-        <span className="block mt-1 text-xs">You&rsquo;ll come straight back here afterwards.</span>
+        <Link href={FORGOT_PATH} className={btn.textLink}>Forgotten your password?</Link>
       </p>
     </form>
   );
@@ -524,11 +471,11 @@ function StatusCard({ participant }) {
           )}
           {country && <div><dt className="text-slate-600">Country</dt><dd className="mt-0.5 font-semibold text-slate-900">{country}</dd></div>}
           {applied && <div><dt className="text-slate-600">Registered</dt><dd className="mt-0.5 font-semibold text-slate-900">{applied}</dd></div>}
-          <div><dt className="text-slate-600">Name on leaderboards</dt><dd className="mt-0.5 font-semibold text-slate-900">{participant.leadershipNameConsent ? 'Shown to Harcourts leadership' : 'Not shown'}</dd></div>
+          <div><dt className="text-slate-600">Leadership reporting</dt><dd className="mt-0.5 font-semibold text-slate-900">{participant.leadershipReporting ? 'Included, as set out in the participation terms' : 'Totals only (earlier terms)'}</dd></div>
         </dl>
       )}
       {copy.cta && (
-        <Link href={copy.cta.href} className={`${participant.status === 'approved' ? btn.primaryOnLight : btn.ghostOnLight} mt-7`}>
+        <Link href={copy.cta.href} className={`${participant.status === 'approved' || participant.status === 'invited' ? btn.primaryOnLight : btn.ghostOnLight} mt-7`}>
           {copy.cta.label} <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       )}
@@ -650,21 +597,7 @@ function ApplicationForm({ userData, onApplied, reload }) {
           </label>
           <ErrorText id={`${id}-terms-error`}>{errors.acceptTerms}</ErrorText>
         </div>
-        <label className="flex cursor-pointer gap-3 text-[15px] leading-relaxed text-slate-800">
-          <input
-            type="checkbox"
-            checked={f.leadershipNameConsent}
-            onChange={(e) => set('leadershipNameConsent')(e.target.checked)}
-            aria-describedby={`${id}-consent-hint`}
-            className="mt-1 h-4 w-4 shrink-0 accent-(--yd-navy)"
-          />
-          <span>
-            Harcourts leadership may see my name in event leaderboards.
-            <span id={`${id}-consent-hint`} className="block text-sm text-slate-600">
-              Optional. Leaving this unticked doesn&rsquo;t affect your place.
-            </span>
-          </span>
-        </label>
+        <p data-testid="yd-leadership-disclosure" className="text-sm leading-relaxed text-slate-600">{LEADERSHIP_REPORTING_SUMMARY}</p>
       </div>
 
       {formError && <Alert>{formError}</Alert>}
@@ -691,6 +624,5 @@ function initialApplication(userData) {
     dialCode,
     mobile: local,
     acceptTerms: false,
-    leadershipNameConsent: false,
   };
 }

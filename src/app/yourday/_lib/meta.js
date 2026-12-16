@@ -1,5 +1,5 @@
 import { YOURDAY } from '../../utils/events/yourday';
-import { sponsorshipView, countriesLabel } from './landing';
+import { sponsorshipView, countriesLabel, headlineText } from './landing';
 
 /**
  * Never indexed, never followed, never cached by search engines, images included. The pages are a private
@@ -13,7 +13,8 @@ export const YOURDAY_ROBOTS = Object.freeze({
 });
 
 const view = sponsorshipView(YOURDAY);
-export const YOURDAY_TAGLINE = `${view.total} in campaign sponsorship. ${view.cap} properties. ${countriesLabel(view.countries)}.`;
+// "Approximately A$20,000 in campaign sponsorship (100 × A$199 = A$19,900). 100 properties. Australia and New Zealand."
+export const YOURDAY_TAGLINE = `${headlineText(view)} in campaign sponsorship${view.headline.approximate ? ` (${view.calculation})` : ''}. ${view.cap} properties. ${countriesLabel(view.countries)}.`;
 
 export const OG_IMAGE_PATH = `/${YOURDAY.slug}/og-image`;
 

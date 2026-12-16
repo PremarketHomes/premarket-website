@@ -14,6 +14,8 @@
  *                                            campaign and its excluded billing record
  *   eventLeadershipGrants/{eventId}_{uid}    who may see the event leadership dashboard, and for which countries
  *   eventAudit/{autoId}                      append-only log of every decision and change
+ *   eventInvitations/{sha256(token)}         roster activation links (only the hash is stored)
+ *   eventAuthThrottle/{sha256(key)}          request counts for the public Your Day password-recovery route
  *
  * The campaign itself stays the ordinary `properties` document (no duplicate record), and its billing record stays the
  * ordinary `propertyCharges/{propertyId}` (created 'excluded', with a `sponsorship` block).
@@ -30,10 +32,14 @@ export const COLL = Object.freeze({
   campaigns: 'eventCampaigns',
   grants: 'eventLeadershipGrants',
   audit: 'eventAudit',
+  invitations: 'eventInvitations', // {sha256(token)}: activation links from the roster import (hash only, never the link)
+  throttle: 'eventAuthThrottle', // {sha256(kind + key)}: request counts for the public password-recovery route
 });
 
 export const EVENT_STATUSES = Object.freeze(['draft', 'preview', 'open', 'paused', 'closed', 'archived']);
-export const PARTICIPANT_STATUSES = Object.freeze(['applied', 'approved', 'waitlisted', 'declined', 'withdrawn', 'removed']);
+// 'invited' = prepared by Premarket from an authorised Harcourts roster: eligible and pre-approved, waiting for the
+// agent to activate (accept the terms). A place is reserved at activation, never at import.
+export const PARTICIPANT_STATUSES = Object.freeze(['invited', 'applied', 'approved', 'waitlisted', 'declined', 'withdrawn', 'removed']);
 export const ALLOCATION_STATUSES = Object.freeze(['reserved', 'redeemed', 'expired', 'released', 'revoked']);
 
 export class EventError extends Error {
@@ -107,12 +113,21 @@ export function effectiveConfig(def, runtime = null) {
     synthetic: r.synthetic === true,
     dates: def.dates,
     termsVersion: def.termsVersion,
+    namedReportingTermsVersions: Array.isArray(def.namedReportingTermsVersions) ? [...def.namedReportingTermsVersions] : [],
   };
 }
 
 export const EVENT_EMAIL_TYPES = Object.freeze([
-  'applicationReceived', 'applicationApproved', 'allocationConfirmed', 'reservationExpiring', 'campaignActivated',
+  'activationInvitation', 'applicationReceived', 'applicationApproved', 'allocationConfirmed', 'reservationExpiring', 'campaignActivated',
 ]);
+
+/**
+ * How many sponsored campaigns this participant may hold: their own entitlement when Premarket set one (e.g. from the
+ * Harcourts roster import, 1–5), otherwise the event's per-agent limit. The 100-place cap is separate and absolute.
+ */
+export function participantLimit(part, config) {
+  return clampInt(part?.entitlement, 1, 5, config.sponsorship.perAgentLimit);
+}
 
 export async function loadEvent(db, eventId) {
   const def = eventDefinition(eventId);

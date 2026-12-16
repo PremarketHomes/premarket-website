@@ -4,17 +4,20 @@ import { useCallback, useMemo, useState } from 'react';
 import { ShieldCheck, ShieldQuestion, Link2, Link2Off } from 'lucide-react';
 import { btn, fmtInt, fmtDateTime, Pill, Panel, Table, CountryChip, Loading, LoadError, useLoad, useAction, ConfirmAction } from '../../ui';
 
-export const PARTICIPANT_STATUSES = ['applied', 'approved', 'waitlisted', 'declined', 'withdrawn', 'removed'];
-const STATUS_ORDER = { applied: 0, waitlisted: 1, approved: 2, declined: 3, removed: 4, withdrawn: 5 };
+export const PARTICIPANT_STATUSES = ['invited', 'applied', 'approved', 'waitlisted', 'declined', 'withdrawn', 'removed'];
+const STATUS_ORDER = { applied: 0, waitlisted: 1, invited: 2, approved: 3, declined: 4, removed: 5, withdrawn: 6 };
 
 const VERIFICATION = {
   'email-domain': 'Email domain',
   office: 'Office match',
   admin: 'Admin',
+  roster: 'Harcourts roster',
 };
 
-// Which decisions make sense from each status (the server re-checks every one).
+// Which decisions make sense from each status (the server re-checks every one). An invited (roster-prepared) agent
+// is approved by activating themselves (accepting the terms), never by an admin.
 export const ACTIONS_FOR = {
+  invited: ['remove'],
   applied: ['approve', 'waitlist', 'decline'],
   waitlisted: ['approve', 'decline'],
   declined: ['approve'],
@@ -27,7 +30,7 @@ const ACTION_COPY = {
   approve: { label: 'Approve', title: 'Approve this agent?', body: 'A sponsored place is reserved for them straight away if one is free (the reservation clock starts now), or they join the waitlist. They see it in their Your Day workspace.', variant: 'primary', done: 'Agent approved.' },
   waitlist: { label: 'Waitlist', title: 'Move to the waitlist?', body: 'They stay eligible and can be approved later.', variant: 'primary', done: 'Agent waitlisted.' },
   decline: { label: 'Decline', title: 'Decline this application?', body: 'They will not be able to reserve a sponsored place.', variant: 'danger', done: 'Application declined.' },
-  remove: { label: 'Remove', title: 'Remove this agent from the event?', body: 'Any active reservation they hold is released. Sponsored campaigns they already created stay live and sponsored.', variant: 'danger', done: 'Agent removed.' },
+  remove: { label: 'Remove', title: 'Remove this agent from the event?', body: 'Any active reservation they hold is released, and an unused activation link stops working for Your Day. Sponsored campaigns they already created stay live and sponsored. Their Premarket account is not changed.', variant: 'danger', done: 'Agent removed.' },
 };
 
 function Verification({ method }) {

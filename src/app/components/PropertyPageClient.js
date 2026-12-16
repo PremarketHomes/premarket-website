@@ -13,9 +13,12 @@ import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { usePropertyEngagement } from '../hooks/usePropertyEngagement';
 import PriceOpinionSlider, { roundToStep } from './PriceOpinionSlider';
-import { computeBrandStyle, computeDisplayLogoUrl, computeEffectiveColors, applyOfficeBrand } from '../utils/brandStyle';
+import { computeBrandStyle, computeDisplayLogoUrl, computeEffectiveColors, applyOfficeBrand, applyEventColors } from '../utils/brandStyle';
 import { teamBrandColors } from '../utils/teamTheme';
 import { fetchCampaignThemes } from '../utils/fetchCampaignThemes';
+import { useCampaignEventBrand } from '../utils/fetchCampaignEventBrands';
+import { eventBrandColors, brandAppliesTo } from '../utils/events/yourdayBranding';
+import EventCampaignNotice from './property-page/EventCampaignNotice';
 import { getMarketStatusCopy } from '../utils/marketStatusCopy';
 import { isPreviewDeployment } from '../utils/previewEnvironment';
 import { isChannel } from '../utils/campaignChannels';
@@ -187,6 +190,11 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
   // Team accent (display only): the palette of the team this CAMPAIGN belongs to, decided server-side from its
   // selling agent (never the uploader or the visitor) — see api/services/teamThemes.js. null for every other campaign.
   const [teamTheme, setTeamTheme] = useState(null);
+  // The central event brand (utils/events/yourdayBranding.js) when Premarket's server attributed this
+  // campaign to the event, else null (undefined while unknown). Display only: no agent, office or team record changes.
+  // Never fetched where event features are off, so every other deployment and campaign looks exactly as before.
+  const eventBrandResolved = useCampaignEventBrand(propertyId);
+  const eventBrand = previewBrand ? null : eventBrandResolved || null;
 
   const firstInteractionTracked = useRef(false);
 
@@ -844,7 +852,11 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
   // this exact same component with proposed, not-yet-saved colours, so
   // agents see precisely what buyers will see before confirming
   // anything — it takes absolute precedence over both when present.
-  const effectiveColors = computeEffectiveColors({ brand, agentData, previewBrand, teamColors: teamBrandColors(teamTheme) });
+  // A Your Day campaign takes the event's central colours instead (applyEventColors: unchanged without an event brand).
+  const effectiveColors = applyEventColors(
+    computeEffectiveColors({ brand, agentData, previewBrand, teamColors: teamBrandColors(teamTheme) }),
+    { eventColors: eventBrandColors(eventBrand), previewBrand },
+  );
   const brandStyle = computeBrandStyle(effectiveColors);
   const displayLogoUrl = computeDisplayLogoUrl({ brand, agentData, previewBrand });
 
@@ -865,6 +877,7 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
         logoUrl={displayLogoUrl}
         avatarUrl={agentData?.avatar}
         brandStyle={brandStyle}
+        eventBrand={brandAppliesTo(eventBrand, 'kiosk') ? eventBrand : null}
         minPrice={minPrice}
         maxPrice={maxPrice}
         currency={currency}
@@ -932,7 +945,9 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
         agencyName={agentData?.companyName}
         agencyLogoUrl={displayLogoUrl}
         onOpenIpadMode={() => setIsIpadMode(true)}
+        eventBrand={eventBrand}
       />
+      <EventCampaignNotice brand={eventBrand} />
 
       <PropertyHero
         title={title}

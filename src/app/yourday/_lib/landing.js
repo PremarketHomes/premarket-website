@@ -21,18 +21,39 @@ export function sponsorshipView(def = YOURDAY, liveEvent = null) {
   const s = { ...def.sponsorship, ...pickFinite(liveEvent?.sponsorship, ['cap', 'valueAmount', 'payableAmount', 'perAgentLimit']) };
   if (typeof liveEvent?.sponsorship?.valueCurrency === 'string') s.valueCurrency = liveEvent.sponsorship.valueCurrency;
   const total = s.cap * s.valueAmount;
+  const headline = headlineTotal(total);
   return {
     cap: s.cap,
     perAgentLimit: s.perAgentLimit,
     reservationTtlHours: def.sponsorship.reservationTtlHours,
     currency: s.valueCurrency,
-    value: formatMoney(s.valueAmount, s.valueCurrency), // "A$200"
-    total: formatMoney(total, s.valueCurrency), // "A$20,000"
+    value: formatMoney(s.valueAmount, s.valueCurrency), // "A$199"
+    total: formatMoney(total, s.valueCurrency), // "A$19,900": the EXACT total, used wherever a sentence states it
+    // The headline figure: the exact total rounded to the nearest thousand ("A$20,000"), flagged as approximate
+    // whenever rounding changed it. Only ever shown with the exact total and per-campaign value on the same page.
+    headline: { amount: formatMoney(headline.amount, s.valueCurrency), approximate: headline.approximate },
+    // "100 × A$199" and "100 × A$199 = A$19,900": how the headline is reached, shown next to it.
+    product: `${s.cap} × ${formatMoney(s.valueAmount, s.valueCurrency)}`,
+    calculation: `${s.cap} × ${formatMoney(s.valueAmount, s.valueCurrency)} = ${formatMoney(total, s.valueCurrency)}`,
     // Nothing is payable: "$0" reads the same in either country, so it carries no currency prefix.
     payable: s.payableAmount === 0 ? '$0' : formatMoney(s.payableAmount, s.valueCurrency),
     countries: Object.values(def.countries).map((c) => c.name),
   };
 }
+
+/**
+ * The headline sponsorship figure: totals of A$10,000 or more round to the nearest thousand (19,900 → 20,000) and are
+ * marked approximate when that changed the figure; smaller or already-round totals are shown exactly.
+ */
+export function headlineTotal(total) {
+  const n = Number(total);
+  if (!Number.isFinite(n) || n < 10000) return { amount: n, approximate: false };
+  const rounded = Math.round(n / 1000) * 1000;
+  return { amount: rounded, approximate: rounded !== n };
+}
+
+/** "Approximately A$20,000" (or the exact figure when no rounding was needed). */
+export const headlineText = (view) => (view.headline.approximate ? `Approximately ${view.headline.amount}` : view.headline.amount);
 
 function pickFinite(obj, keys) {
   const out = {};
@@ -48,8 +69,10 @@ export const countriesLabel = (names) =>
 /** The hero's central message, built from the figures so it can never drift from the definition. */
 export function centralMessage(view) {
   return {
-    amount: view.total,
-    lines: [`${view.total} in campaign sponsorship.`, `${view.cap} properties.`, `${countriesLabel(view.countries)}.`],
+    amount: view.headline.amount,
+    approximate: view.headline.approximate,
+    exact: view.total,
+    lines: [`${headlineText(view)} in campaign sponsorship.`, `${view.cap} properties.`, `${countriesLabel(view.countries)}.`],
   };
 }
 
@@ -218,9 +241,13 @@ export function buildApplyBody(f, def = YOURDAY) {
     mobile: normaliseMobile(f.dialCode, f.mobile).full,
     acceptTerms: true,
     termsVersion: def.termsVersion,
-    leadershipNameConsent: f.leadershipNameConsent === true,
+    // No leaderboard opt-in: being named in leadership reporting is part of the participation terms accepted here.
   };
 }
+
+/** The plain-English summary shown next to "I accept the participation terms" (the terms page has the detail). */
+export const LEADERSHIP_REPORTING_SUMMARY =
+  'Taking part includes appearing in Harcourts leadership reporting and the “Leading Your Day Agents” leaderboard: your photo, name, office, country and Your Day campaign totals. Buyer identities, individual price opinions and vendor details are never shown.';
 
 /** Firebase auth error code → plain English. */
 export function authErrorCopy(code) {
@@ -250,6 +277,12 @@ export function registrationView(me) {
 }
 
 export const STATUS_COPY = Object.freeze({
+  invited: {
+    tone: 'success',
+    title: 'Your Your Day workspace is ready',
+    body: 'Premarket has already set up your details, branding and sponsored campaign entitlement. Accept the participation terms to activate it.',
+    cta: { href: `/${YOURDAY.slug}/activate`, label: 'Activate my workspace' },
+  },
   applied: {
     tone: 'info',
     title: 'Registration received',

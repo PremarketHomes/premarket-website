@@ -1,11 +1,14 @@
 'use client';
 
+import { useId, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, Check, CircleAlert, CircleCheck, Clock, ExternalLink, FlaskConical,
-  Hourglass, House, Info, LoaderCircle, MapPin, Ticket, UserPlus, X,
+  ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, Check, ChevronDown, CircleAlert, CircleCheck, Clock, ExternalLink, FlaskConical,
+  Hourglass, House, Info, LoaderCircle, MapPin, Palette, QrCode, Ticket, UserPlus, X,
 } from 'lucide-react';
 import { YOURDAY } from '../../../utils/events/yourday';
+import { YOURDAY_BRANDING } from '../../../utils/events/yourdayBranding';
+import EventSharePanel from '../../../components/yourday/EventSharePanel';
 import { ineligibleCopy } from '../../../yourday/_lib/landing';
 import { YourDayHeader, YourDayFooter, btn, themeStyle } from '../../../yourday/_components/YourDayChrome';
 import PropertyThumb from '../../../components/PropertyThumb';
@@ -54,7 +57,7 @@ export function WorkspaceShell({ children, onSignOut }) {
           <span className="hidden sm:inline">Premarket dashboard</span>
         </Link>
         {onSignOut && (
-          <button type="button" onClick={onSignOut} className={`${btn.headerLink} hidden sm:inline-flex`}>Sign out</button>
+          <button type="button" onClick={onSignOut} className={`${btn.headerLink} inline-flex max-sm:px-2`} data-testid="yd-sign-out">Sign out</button>
         )}
       </YourDayHeader>
       {children}
@@ -337,11 +340,14 @@ function CountryChip({ country }) {
   );
 }
 
-function CampaignCard({ c }) {
+function CampaignCard({ c, sharing = true }) {
   const st = campaignStatus(c.status);
   const created = formatLocalDate(c.createdAt, c.country);
   const publicUrl = c.status === 'live' ? safeCampaignUrl(c.campaignUrl) : null;
   const m = c.metrics || {};
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareId = useId();
+  const canShare = sharing && !!c.propertyId && (c.status === 'live' || c.status === 'hidden');
   return (
     <li className={`${CARD} overflow-hidden`} data-testid="campaign-card">
       <article className="flex flex-col sm:flex-row" aria-label={c.address || 'Sponsored campaign'}>
@@ -391,14 +397,32 @@ function CampaignCard({ c }) {
                 Buyer page <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
               </Link>
             )}
+            {canShare && (
+              <button
+                type="button"
+                onClick={() => setShareOpen((o) => !o)}
+                aria-expanded={shareOpen}
+                aria-controls={shareId}
+                className={SMALL_GHOST}
+                data-testid="share-toggle"
+              >
+                <QrCode className="h-4 w-4" aria-hidden="true" /> QR code and link
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${shareOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </article>
+      {canShare && shareOpen && (
+        <div id={shareId} className="border-t border-slate-100 bg-slate-50/60 p-5 sm:p-6">
+          <EventSharePanel propertyId={c.propertyId} address={c.address || ''} />
+        </div>
+      )}
     </li>
   );
 }
 
-function CampaignList({ campaigns }) {
+function CampaignList({ campaigns, sharing = true }) {
   return (
     <section aria-labelledby="yd-ws-campaigns" data-testid="campaign-list">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
@@ -408,7 +432,7 @@ function CampaignList({ campaigns }) {
         <p className="text-sm text-slate-600">Results so far</p>
       </div>
       <ul className="mt-4 space-y-4">
-        {campaigns.map((c) => <CampaignCard key={c.propertyId || c.address} c={c} />)}
+        {campaigns.map((c) => <CampaignCard key={c.propertyId || c.address} c={c} sharing={sharing} />)}
       </ul>
       <p className="mt-3 px-1 text-xs leading-relaxed text-slate-600">
         Counts only, as of when this page was opened. Views leave out suspected link scanners; price opinions and registered
@@ -489,6 +513,38 @@ function HowItWorks({ state }) {
   );
 }
 
+/** What Premarket prepares for every Your Day campaign, from the central brand: the agent sets nothing up. */
+const PREPARED = [
+  'Harcourts Your Day buyer page',
+  'Branded QR code and share message',
+  'Open-home iPad screen',
+  'Campaign report and emails',
+];
+
+function PreparedForYou() {
+  const b = YOURDAY_BRANDING;
+  return (
+    <section aria-labelledby="yd-ws-prepared" className={`${CARD} p-5 sm:p-7`} data-testid="prepared-for-you">
+      <h2 id="yd-ws-prepared" className="flex items-center gap-2 text-lg font-semibold tracking-[-0.01em] text-(--yd-navy)">
+        <Palette className="h-5 w-5 text-(--yd-blue-ink)" aria-hidden="true" />
+        Branding is done for you
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">
+        Premarket sets up the {b.partner.name} {b.event.shortName} look on every sponsored campaign. There&rsquo;s nothing for
+        you to design or upload, and your usual branding stays as it is for your other campaigns.
+      </p>
+      <ul className="mt-4 space-y-2 text-sm text-slate-800">
+        {PREPARED.map((item) => (
+          <li key={item} className="flex items-start gap-2">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function KeyDates({ event, country }) {
   const v = eventDatesView(event, country);
   return (
@@ -526,7 +582,7 @@ function KeyDates({ event, country }) {
 
 /* ───────────── page ───────────── */
 
-export default function WorkspaceView({ data, now, onReserve, reserving = false, notice = null, onDismissNotice, onSignOut }) {
+export default function WorkspaceView({ data, now, onReserve, reserving = false, notice = null, onDismissNotice, onSignOut, sharing = true }) {
   const state = workspaceState(data, now);
   const participant = data.participant || null;
   const campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
@@ -569,11 +625,12 @@ export default function WorkspaceView({ data, now, onReserve, reserving = false,
           <div className="space-y-6 lg:col-span-8">
             {notice && <Notice notice={notice} onDismiss={onDismissNotice} />}
             {panel}
-            {campaigns.length > 0 && <CampaignList campaigns={campaigns} />}
+            {campaigns.length > 0 && <CampaignList campaigns={campaigns} sharing={sharing} />}
             <HowItWorks state={state} />
           </div>
           <aside className="grid content-start gap-6 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1" aria-label="About your sponsorship">
             <SponsorshipCard me={data} state={state} />
+            <PreparedForYou />
             <KeyDates event={data.event} country={country} />
           </aside>
         </div>

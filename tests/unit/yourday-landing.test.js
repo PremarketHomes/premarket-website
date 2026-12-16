@@ -33,7 +33,7 @@ import { YOURDAY } from '../../src/app/utils/events/yourday';
 import {
   sponsorshipView, centralMessage, placesLabel, formatEventDate, keyDatesView, TBC, normaliseMobile, splitStoredPhone,
   validateAccount, validateApplication, buildApplyBody, buildNewUserDoc, JOIN_USER_FIELDS, registrationView, statusCopy,
-  ineligibleCopy, ME_URL, APPLY_URL, PUBLIC_EVENT_URL,
+  ineligibleCopy, ME_URL, APPLY_URL, PUBLIC_EVENT_URL, headlineTotal, headlineText, LEADERSHIP_REPORTING_SUMMARY,
 } from '../../src/app/yourday/_lib/landing';
 import { yourDayMetadata, DISABLED_METADATA, YOURDAY_ROBOTS, requestOrigin } from '../../src/app/yourday/_lib/meta';
 
@@ -55,16 +55,32 @@ afterEach(cleanup);
 /* ───────────── pure helpers ───────────── */
 
 describe('Your Day figures come from the event definition', () => {
-  it('A$20,000 = 100 × A$200; $0 payable; both countries', () => {
+  it('A$199 standard value: 100 × A$199 = A$19,900 exactly, headlined as approximately A$20,000; $0 payable; both countries', () => {
+    expect(YOURDAY.sponsorship.valueAmount).toBe(199);
     const v = sponsorshipView(YOURDAY);
-    expect(v).toMatchObject({ cap: 100, value: 'A$200', total: 'A$20,000', payable: '$0', perAgentLimit: 1 });
+    expect(v).toMatchObject({ cap: 100, value: 'A$199', total: 'A$19,900', payable: '$0', perAgentLimit: 1 });
+    expect(v.calculation).toBe('100 × A$199 = A$19,900');
+    expect(v.product).toBe('100 × A$199');
+    expect(v.headline).toEqual({ amount: 'A$20,000', approximate: true });
+    expect(headlineText(v)).toBe('Approximately A$20,000');
     expect(v.countries).toEqual(['Australia', 'New Zealand']);
-    expect(centralMessage(v).lines).toEqual(['A$20,000 in campaign sponsorship.', '100 properties.', 'Australia and New Zealand.']);
+    const m = centralMessage(v);
+    expect(m.lines).toEqual(['Approximately A$20,000 in campaign sponsorship.', '100 properties.', 'Australia and New Zealand.']);
+    expect(m.exact).toBe('A$19,900');
+  });
+
+  it('the headline rounds only large totals, to the nearest thousand, and says so', () => {
+    expect(headlineTotal(19900)).toEqual({ amount: 20000, approximate: true });
+    expect(headlineTotal(20000)).toEqual({ amount: 20000, approximate: false });
+    expect(headlineTotal(9950)).toEqual({ amount: 9950, approximate: false });
+    expect(headlineTotal(19400)).toEqual({ amount: 19000, approximate: true });
   });
 
   it('a live event overrides the figures; junk values are ignored', () => {
-    expect(sponsorshipView(YOURDAY, { sponsorship: { cap: 50, valueAmount: 200 } }).total).toBe('A$10,000');
-    expect(sponsorshipView(YOURDAY, { sponsorship: { cap: 'lots', valueAmount: null } }).total).toBe('A$20,000');
+    const v = sponsorshipView(YOURDAY, { sponsorship: { cap: 50, valueAmount: 200 } });
+    expect(v.total).toBe('A$10,000');
+    expect(headlineText(v)).toBe('A$10,000');
+    expect(sponsorshipView(YOURDAY, { sponsorship: { cap: 'lots', valueAmount: null } }).total).toBe('A$19,900');
   });
 
   it('places: a live count only when the server sent a real number', () => {
@@ -158,19 +174,23 @@ describe('new account: exactly the users fields /join writes for an individual a
 });
 
 describe('application', () => {
-  const good = { country: 'NZ', officeName: ' Harcourts Example ', officeCity: 'Christchurch', dialCode: '+64', mobile: '021 234 5678', acceptTerms: true, leadershipNameConsent: false };
+  const good = { country: 'NZ', officeName: ' Harcourts Example ', officeCity: 'Christchurch', dialCode: '+64', mobile: '021 234 5678', acceptTerms: true };
 
-  it('requires terms; consent is optional and off by default', () => {
+  it('requires terms; there is no separate leaderboard opt-in (it is part of the disclosed terms)', () => {
     expect(validateApplication(good)).toEqual({});
     expect(validateApplication({ ...good, acceptTerms: false })).toHaveProperty('acceptTerms');
     expect(validateApplication({ ...good, country: 'US' })).toHaveProperty('country');
-    expect(buildApplyBody({ ...good, leadershipNameConsent: undefined }).leadershipNameConsent).toBe(false);
+    expect(buildApplyBody({ ...good, leadershipNameConsent: true })).not.toHaveProperty('leadershipNameConsent');
+    expect(YOURDAY.termsVersion).toBe('yourday-2027-draft-2');
+    expect(YOURDAY.namedReportingTermsVersions).toContain(YOURDAY.termsVersion);
+    expect(LEADERSHIP_REPORTING_SUMMARY).toMatch(/Leading Your Day Agents/);
+    expect(LEADERSHIP_REPORTING_SUMMARY).toMatch(/never shown/);
   });
 
   it('the POST /apply body has exactly the contract keys', () => {
     expect(buildApplyBody(good)).toEqual({
       country: 'NZ', officeName: 'Harcourts Example', officeCity: 'Christchurch', mobile: '+64212345678',
-      acceptTerms: true, termsVersion: YOURDAY.termsVersion, leadershipNameConsent: false,
+      acceptTerms: true, termsVersion: YOURDAY.termsVersion,
     });
   });
 
@@ -191,7 +211,8 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
     expect(m.robots).toMatchObject({ index: false, follow: false });
     expect(m.alternates).toBeUndefined();
     expect(m.openGraph.images[0].url).toBe('https://staging.example/yourday/og-image');
-    expect(m.title.absolute).toContain('A$20,000 in campaign sponsorship.');
+    expect(m.title.absolute).toContain('Approximately A$20,000 in campaign sponsorship');
+    expect(m.title.absolute).toContain('100 × A$199 = A$19,900');
     expect(DISABLED_METADATA).toEqual({ robots: YOURDAY_ROBOTS });
   });
 
@@ -236,12 +257,18 @@ describe('landing page', () => {
   it('central message, concept notice, CTAs, and graceful fallback when the public route is missing', async () => {
     await mountLanding();
     const h1 = screen.getByRole('heading', { level: 1 });
-    expect(h1.textContent.replace(/\s+/g, ' ').trim()).toBe('A$20,000 in campaign sponsorship. 100 properties. Australia and New Zealand.');
+    expect(h1.textContent.replace(/\s+/g, ' ').trim()).toBe('Approximately A$20,000 in campaign sponsorship. 100 properties. Australia and New Zealand.');
+    // The exact value is on the same page: 100 × A$199 = A$19,900, $0 payable.
+    expect(screen.getByTestId('yd-exact-total').textContent).toMatch(/A\$19,900/);
+    expect(screen.getByTestId('yd-exact-total').textContent).toMatch(/100 × A\$199 = A\$19,900/);
+    expect(screen.getByTestId('yd-exact-total').textContent).toMatch(/\$0 payable/);
     expect(screen.getByText('Better informed vendors. More confident agents. Better prepared for auction day.')).toBeTruthy();
     expect(screen.getAllByText(YOURDAY.conceptNotice).length).toBeGreaterThan(0);
     expect(screen.getByRole('note', { name: 'Concept notice' })).toBeTruthy();
     expect(screen.getAllByRole('link', { name: /Register for Your Day/ })[0].getAttribute('href')).toBe('/yourday/register');
-    expect(screen.getAllByRole('link', { name: 'Already on Premarket? Sign in' })[0].getAttribute('href')).toBe('/login?returnTo=%2Fyourday%2Fregister');
+    // The Your Day branded sign-in, never the generic Premarket login page.
+    expect(screen.getAllByRole('link', { name: 'Already on Premarket? Sign in' })[0].getAttribute('href')).toBe('/yourday/sign-in');
+    expect(screen.getByTestId('yd-header-sign-in').getAttribute('href')).toBe('/yourday/sign-in');
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(PUBLIC_EVENT_URL, expect.anything()));
     expect(screen.getAllByText('Limited to 100 sponsored campaigns').length).toBeGreaterThan(0);
     // Placeholder dates are never shown.
@@ -320,7 +347,7 @@ describe('registration', () => {
       if (url === ME_URL) return res(200, { event: { placesRemaining: 63 }, eligibility: { canApply: true, reason: null }, participant: null });
       if (url === APPLY_URL) {
         posted = JSON.parse(init.body);
-        return res(200, { participant: { status: 'applied', country: 'NZ', declaredOffice: { name: posted.officeName, city: posted.officeCity }, appliedAt: '2027-02-02T00:00:00Z', leadershipNameConsent: false } });
+        return res(200, { participant: { status: 'applied', country: 'NZ', declaredOffice: { name: posted.officeName, city: posted.officeCity }, appliedAt: '2027-02-02T00:00:00Z', leadershipReporting: true, termsVersion: YOURDAY.termsVersion } });
       }
       return res(404, {});
     });
@@ -328,7 +355,9 @@ describe('registration', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome, Sam. Tell us about your office.' })).toBeTruthy();
     expect(screen.getByLabelText('New Zealand').checked).toBe(true);
     expect(screen.getByLabelText('Harcourts office name').value).toBe('Harcourts Example');
-    expect(screen.getByLabelText('Harcourts leadership may see my name in event leaderboards.', { exact: false }).checked).toBe(false);
+    // No opt-out toggle: the leaderboard is disclosed next to the terms instead.
+    expect(screen.queryByRole('checkbox', { name: /leaderboard/i })).toBeNull();
+    expect(screen.getByTestId('yd-leadership-disclosure').textContent).toBe(LEADERSHIP_REPORTING_SUMMARY);
     fireEvent.change(screen.getByLabelText('Office town or city'), { target: { value: 'Christchurch' } });
     fireEvent.click(screen.getByRole('button', { name: /Submit registration/ }));
     expect(await screen.findByText('Please accept the Your Day participation terms to continue.')).toBeTruthy();
@@ -338,7 +367,7 @@ describe('registration', () => {
     expect(await screen.findByRole('heading', { name: 'Registration received' })).toBeTruthy();
     expect(posted).toEqual({
       country: 'NZ', officeName: 'Harcourts Example', officeCity: 'Christchurch', mobile: '+64212345678',
-      acceptTerms: true, termsVersion: YOURDAY.termsVersion, leadershipNameConsent: false,
+      acceptTerms: true, termsVersion: YOURDAY.termsVersion,
     });
   });
 

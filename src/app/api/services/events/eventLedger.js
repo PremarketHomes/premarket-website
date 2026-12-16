@@ -23,7 +23,7 @@
  */
 import { FieldValue } from 'firebase-admin/firestore';
 import {
-  COLL, EventError, eventDefinition, effectiveConfig, participantDocId, allocationDocId, auditEntry, toIso,
+  COLL, EventError, eventDefinition, effectiveConfig, participantDocId, allocationDocId, auditEntry, toIso, participantLimit,
 } from './eventStore';
 
 const HOUR = 3600 * 1000;
@@ -114,8 +114,9 @@ export async function reserveAllocation(db, { eventId, uid, actorUid, actorRole 
     if (!candidates.length) {
       if (!ensured && (await ensurePlaces(db, eventId)) > 0) { ensured = true; continue; }
       // Distinguish "this agent already has theirs" from "the event is full".
-      const slots = await Promise.all(Array.from({ length: config.sponsorship.perAgentLimit }, (_, i) => r.allocation(uid, i + 1).get()));
-      if (slots.filter((s) => s.exists && holdsPlace(s.data(), nowMs)).length >= config.sponsorship.perAgentLimit) {
+      const agentLimit = participantLimit(partSnap.data(), config);
+      const slots = await Promise.all(Array.from({ length: agentLimit }, (_, i) => r.allocation(uid, i + 1).get()));
+      if (slots.filter((s) => s.exists && holdsPlace(s.data(), nowMs)).length >= agentLimit) {
         throw new EventError('You already hold your sponsored place for this event.', 409, 'limit-reached');
       }
       throw new EventError('All sponsored places are currently taken.', 409, 'cap-reached');
@@ -143,7 +144,7 @@ async function claimPlace(db, { def, eventId, uid, actorUid, actorRole, nowMs, p
     const part = partSnap.exists ? partSnap.data() : null;
     if (!part || !mayReserve(part, fromWaitlist)) throw new EventError('Your Your Day application must be approved first.', 403, 'not-approved');
 
-    const perAgent = config.sponsorship.perAgentLimit;
+    const perAgent = participantLimit(part, config);
     const slotRefs = Array.from({ length: perAgent }, (_, i) => r.allocation(uid, i + 1));
     const slots = await Promise.all(slotRefs.map((ref) => tx.get(ref)));
     if (slots.filter((s) => s.exists && holdsPlace(s.data(), nowMs)).length >= perAgent) {
@@ -256,12 +257,12 @@ export async function reassignAllocation(db, { eventId, allocationId, toUid, act
     const src = srcSnap.data();
     const placeRef = r.placeById(src.placeId);
     const placeSnap = await tx.get(placeRef);
-    const limit = config.sponsorship.perAgentLimit;
+    const part = targetPart.exists ? targetPart.data() : null;
+    const limit = participantLimit(part, config);
     const slotRefs = Array.from({ length: limit }, (_, i) => r.allocation(toUid, i + 1));
     const slots = await Promise.all(slotRefs.map((ref) => tx.get(ref)));
     if (!isLiveReservation(src, nowMs) || !placeSnap.exists || placeSnap.data().allocationId !== srcRef.id) throw new EventError('Only a live, unused reservation can be reassigned.', 409, 'not-reserved');
     if (src.uid === toUid) throw new EventError('That agent already holds this place.', 409, 'same-agent');
-    const part = targetPart.exists ? targetPart.data() : null;
     if (!part || part.status !== 'approved') throw new EventError('The new agent must be an approved participant.', 409, 'not-approved');
     if (slots.filter((s) => s.exists && holdsPlace(s.data(), nowMs)).length >= limit) throw new EventError('The new agent already holds their sponsored place.', 409, 'limit-reached');
     const i = slots.findIndex((s) => !s.exists || !holdsPlace(s.data(), nowMs));

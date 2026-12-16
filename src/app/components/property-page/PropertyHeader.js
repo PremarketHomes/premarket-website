@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Image from 'next/image';
 import PremarketBadge from './PremarketBadge';
+import EventBrandLockup from './EventBrandLockup';
 
 /**
  * Minimal campaign header for the redesigned public property page.
@@ -22,15 +23,20 @@ import PremarketBadge from './PremarketBadge';
  * twice in a two-second-wide header. The name is only ever a fallback
  * for the agencies who haven't uploaded a logo.
  */
-export default function PropertyHeader({ agencyName, agencyLogoUrl, onOpenIpadMode }) {
+export default function PropertyHeader({ agencyName, agencyLogoUrl, onOpenIpadMode, eventBrand = null }) {
   // A missing or broken logo falls back to the agency name as text —
   // never a broken-image icon, and never some other agency's logo.
   const [logoFailed, setLogoFailed] = useState(false);
+  // An event-branded campaign (a central event brand, managed by Premarket): the event lockup leads and the
+  // Premarket attribution is understated. The agent and their office still appear below (AgentSignOff). With no
+  // event brand (every other campaign) the header is exactly as before.
   return (
     <header className="border-b border-slate-100 bg-white">
       <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 sm:h-20 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          {agencyLogoUrl && !logoFailed ? (
+          {eventBrand ? (
+            <EventBrandLockup brand={eventBrand} />
+          ) : agencyLogoUrl && !logoFailed ? (
             // Fixed height, auto width — not a forced square box — so a
             // wide wordmark-style agency logo renders at its own natural
             // proportions instead of being squeezed small to fit a tile.
@@ -53,7 +59,7 @@ export default function PropertyHeader({ agencyName, agencyLogoUrl, onOpenIpadMo
         </div>
 
         <div className="flex items-center gap-3 sm:gap-4">
-          <PremarketBadge variant="header" />
+          <PremarketBadge variant={eventBrand ? 'subtle' : 'header'} />
           {onOpenIpadMode && (
             <button
               onClick={onOpenIpadMode}

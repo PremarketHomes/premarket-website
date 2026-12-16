@@ -9,6 +9,7 @@
  *   grant   'ALL' (Australia and New Zealand, may combine) | 'AU' | 'NZ' (a single-country grant)
  *   country the ?country= the page asked for; clamped to what the grant allows.
  */
+import { YOURDAY } from '../../../utils/events/yourday';
 
 const WEEKS = ['2027-02-08', '2027-02-15', '2027-02-22', '2027-03-01', '2027-03-08', '2027-03-15', '2027-03-22', '2027-03-29', '2027-04-05'];
 
@@ -33,11 +34,14 @@ const BASE = {
       currency: 'AUD', campaignsWithReference: 41, campaignsUsed: 29, opinionsUsed: 312,
       medianGapPct: -3.4, withinFivePctShare: 0.52, shares: [0.09, 0.21, 0.52, 0.12, 0.06],
     },
+    // [name, office, campaigns activated, price opinions, views, registered buyers]
     topAgents: [
-      ['Sample Agent A', 'Harcourts Sample Office, Brisbane North', 1, 34],
-      ['Sample Agent B', 'Harcourts Sample Office, Sydney Inner West', 1, 29],
-      ['Sample Agent C', 'Harcourts Sample Office, Melbourne East', 1, 26],
-      ['Sample Agent D', 'Harcourts Sample Office, Gold Coast', 1, 22],
+      ['Sample Agent A', 'Harcourts Sample Office, Brisbane North', 1, 34, 288, 7],
+      ['Sample Agent B', 'Harcourts Sample Office, Sydney Inner West', 1, 29, 251, 5],
+      ['Sample Agent C', 'Harcourts Sample Office, Melbourne East', 1, 26, 230, 5],
+      ['Sample Agent D', 'Harcourts Sample Office, Gold Coast', 1, 22, 197, 4],
+      ['Sample Agent G', 'Harcourts Sample Office, Perth', 1, 18, 164, 3],
+      ['Sample Agent H', 'Harcourts Sample Office, Adelaide', 1, 15, 142, 2],
     ],
   },
   NZ: {
@@ -60,8 +64,9 @@ const BASE = {
       medianGapPct: -5.8, withinFivePctShare: 0.41, shares: [0.14, 0.28, 0.41, 0.11, 0.06],
     },
     topAgents: [
-      ['Sample Agent E', 'Harcourts Sample Office, Auckland Central', 1, 27],
-      ['Sample Agent F', 'Harcourts Sample Office, Christchurch', 1, 21],
+      ['Sample Agent E', 'Harcourts Sample Office, Auckland Central', 1, 27, 236, 5],
+      ['Sample Agent F', 'Harcourts Sample Office, Christchurch', 1, 21, 188, 4],
+      ['Sample Agent J', 'Harcourts Sample Office, Hamilton', 1, 16, 150, 3],
     ],
   },
 };
@@ -117,8 +122,9 @@ function build(codes, selected, allowed, canCombine) {
   })));
 
   const topAgents = codes
-    .flatMap((country) => BASE[country].topAgents.map(([name, office, c, o]) => ({ name, office, country, campaigns: c, priceOpinions: o })))
-    .sort((a, b) => b.priceOpinions - a.priceOpinions || a.name.localeCompare(b.name))
+    .flatMap((country) => BASE[country].topAgents.map(([name, office, c, o, v, r]) => ({ name, avatarUrl: null, office, country, campaigns: c, priceOpinions: o, views: v, registrations: r })))
+    .sort((a, b) => b.priceOpinions - a.priceOpinions || b.registrations - a.registrations || a.name.localeCompare(b.name))
+    .slice(0, 10)
     .map((a, i) => ({ rank: i + 1, ...a }));
 
   return {
@@ -134,7 +140,7 @@ function build(codes, selected, allowed, canCombine) {
       campaignsCreated: campaigns,
       activeCampaigns: sum(codes.map((c) => BASE[c].activeCampaigns)),
       // The sponsorship cap is one pool shared by both countries, so places are reported event-wide in every view.
-      sponsorship: { cap: 100, redeemed: 88, reserved: 5, remaining: 7, valueUtilised: { amount: 17600, currency: 'AUD' } },
+      sponsorship: { cap: 100, redeemed: 88, reserved: 5, remaining: 7, valueUtilised: { amount: 88 * YOURDAY.sponsorship.valueAmount, currency: 'AUD' } },
       views, priceOpinions, registrations,
       engagementRate: ratio(priceOpinions, views),
       registrationRate: ratio(registrations, views),

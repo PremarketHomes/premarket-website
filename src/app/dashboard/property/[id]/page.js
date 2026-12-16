@@ -75,6 +75,8 @@ import { exclusionNotice } from '../../../utils/opinionExclusion';
 import { useCampaignLink, campaignLink, displayLink } from '../../../utils/useShortLinks';
 import { CampaignPageLink, useCampaignLinkCopy } from '../../../components/CampaignLinks';
 import ChannelPerformance from '../../../components/ChannelPerformance';
+import YourDayReportBanner from '../../../components/yourday/YourDayReportBanner';
+import { useCampaignEventBrand } from '../../../utils/fetchCampaignEventBrands';
 
 
 // --- Engagement Stat Card ---
@@ -777,6 +779,9 @@ export default function PropertyReportPage() {
   // The campaign's link (premarket.homes/prop...), requested as soon as the page opens (alongside the report, not
   // after it), so it is ready before the agent can click. Copy link waits for it; it never copies the full link.
   const propNumber = useCampaignLink(propertyId);
+  // The central event brand (Harcourts Your Day) when the server attributed this campaign to the event; null otherwise
+  // (and never fetched where event features are off), so every other report is exactly as before.
+  const eventBrand = useCampaignEventBrand(propertyId);
   const { copy: copyCampaign, copiedId, copiedKey, toast: copyToast } = useCampaignLinkCopy();
   const copied = copiedId === propertyId;
   // Marketing Channel Performance from the report (counts only, small groups already withheld by the server).
@@ -1284,6 +1289,9 @@ export default function PropertyReportPage() {
       </div>
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {eventBrand && (
+          <YourDayReportBanner brand={eventBrand} propertyId={property.id} address={property.formattedAddress || property.address || ''} />
+        )}
         {readOnly && (
           <div role="status" className="flex items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
             <Eye className="w-4 h-4 mt-0.5 shrink-0" />

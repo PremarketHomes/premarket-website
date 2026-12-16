@@ -2,31 +2,28 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Info } from 'lucide-react';
 import { YOURDAY } from '../../utils/events/yourday';
+import { YOURDAY_BRANDING, yourDayThemeStyle, showConceptNotice } from '../../utils/events/yourdayBranding';
 import { TERMS_PATH } from '../_lib/landing';
 
 /**
  * Shared Your Day chrome: theme, the partnership lockup, the always-visible concept notice, header and footer.
  * No hooks, so server pages (terms) and client pages (landing, register) both use it.
  *
+ * Every colour, name and notice comes from the central brand (utils/events/yourdayBranding.js).
  * Branding rules: Harcourts leads, as a plain text wordmark (Harcourts has not supplied or approved a logo, so none is
  * invented or borrowed from an office page); Premarket is present but understated.
  */
 
+const BRAND = YOURDAY_BRANDING;
+
 // White wordmark with the orange mark, for navy backgrounds.
-const PREMARKET_LOGO_ON_DARK = { src: '/brand/premarket-on-dark.png', width: 900, height: 163 };
+const PREMARKET_LOGO_ON_DARK = BRAND.poweredBy.logoOnDark;
 
 /** CSS variables used by every Your Day screen. `--yd-blue-ink` is the accent dark enough for text on white (5.9:1). */
-export const themeStyle = {
-  '--yd-navy': YOURDAY.brand.navy,
-  '--yd-navy-deep': '#00142f',
-  '--yd-blue': YOURDAY.brand.blue,
-  '--yd-blue-ink': '#006a9e',
-  '--yd-ink': YOURDAY.brand.ink,
-  '--yd-gold': YOURDAY.brand.gold,
-};
+export const themeStyle = yourDayThemeStyle(BRAND);
 
 export function HarcourtsWordmark({ className = '' }) {
-  return <span className={`font-semibold tracking-[-0.035em] ${className}`}>Harcourts</span>;
+  return <span className={`font-semibold tracking-[-0.035em] ${className}`}>{BRAND.partner.wordmark}</span>;
 }
 
 /** "Harcourts | Your Day 2027", the event's lockup. */
@@ -37,19 +34,23 @@ export function YourDayLockup({ size = 'md', className = '' }) {
       <HarcourtsWordmark className={big ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-[1.4rem]'} />
       <span aria-hidden="true" className={`w-px self-stretch bg-current opacity-30 ${big ? 'my-1' : 'my-0.5'}`} />
       <span className={`font-medium uppercase leading-none tracking-[0.16em] ${big ? 'text-sm sm:text-base' : 'text-[0.7rem] sm:text-xs'}`}>
-        {YOURDAY.shortName} <span className="text-(--yd-blue)">2027</span>
+        {BRAND.event.shortName} <span className="text-(--yd-blue)">{BRAND.event.edition}</span>
       </span>
     </span>
   );
 }
 
-/** The concept notice. Always visible: it sits in the sticky header on every Your Day screen. */
+/**
+ * The concept notice. Always visible while the branding is a proposal: it sits in the sticky header on every Your Day
+ * screen. Disappears only once the central brand records Harcourts' approval.
+ */
 export function ConceptNotice({ className = '' }) {
+  if (!showConceptNotice(BRAND)) return null;
   return (
     <div role="note" aria-label="Concept notice" className={`bg-(--yd-navy-deep) text-white ${className}`}>
       <p className="mx-auto flex max-w-6xl items-start justify-center gap-2 px-5 py-2 text-[0.72rem] leading-snug sm:items-center sm:text-xs">
         <Info className="mt-px h-3.5 w-3.5 shrink-0 text-(--yd-gold) sm:mt-0" aria-hidden="true" />
-        <span className="text-white/85">{YOURDAY.conceptNotice}</span>
+        <span className="text-white/85">{BRAND.conceptNotice}</span>
       </p>
     </div>
   );
@@ -105,7 +106,7 @@ export function YourDayFooter() {
             <span>Campaign sponsorship by</span>
             <Image
               src={PREMARKET_LOGO_ON_DARK.src}
-              alt="Premarket"
+              alt={BRAND.poweredBy.name}
               width={PREMARKET_LOGO_ON_DARK.width}
               height={PREMARKET_LOGO_ON_DARK.height}
               className="h-4 w-auto opacity-90"
@@ -113,7 +114,7 @@ export function YourDayFooter() {
           </div>
         </div>
         <div className="mt-10 border-t border-white/10 pt-6 text-xs leading-relaxed text-white/70">
-          <p className="font-medium text-white/85">{YOURDAY.conceptNotice}</p>
+          {showConceptNotice(BRAND) && <p className="font-medium text-white/85">{BRAND.conceptNotice}</p>}
           <p className="mt-3 max-w-4xl">
             Premarket is a technology platform and is not a real estate agency. It does not conduct negotiations or
             accept offers. Buyer price opinions are anonymous feedback: they are not offers and not valuations. Nothing

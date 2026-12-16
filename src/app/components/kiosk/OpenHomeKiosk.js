@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import KioskSlider from './KioskSlider';
 import { transparentKioskLogo } from '../../utils/kioskLogo';
+import { showConceptNotice } from '../../utils/events/yourdayBranding';
+import EventBrandLockup from '../property-page/EventBrandLockup';
 import { createKioskController, KIOSK_TIMING } from '../../utils/kioskController';
 import { createKioskOutbox } from '../../utils/kioskOutbox';
 import {
@@ -45,7 +47,7 @@ export default function OpenHomeKiosk({
   imageUrl,
   agentName,
   companyName,
-  logoUrl,
+  logoUrl: agencyLogoUrl,
   avatarUrl,
   brandStyle,
   minPrice,
@@ -57,6 +59,7 @@ export default function OpenHomeKiosk({
   onExit,
   onOpinionPersisted,      // (opinion) — after the server acknowledged it (analytics, view count)
   onRegistrationPersisted, // ({ docId }) — after the server acknowledged it
+  eventBrand = null,       // central event brand (utils/events/yourdayBranding.js) for an event campaign; null = exactly as before
 }) {
   const baseline = useMemo(() => roundToStep((minPrice + maxPrice) / 2, step), [minPrice, maxPrice, step]);
 
@@ -303,6 +306,8 @@ export default function OpenHomeKiosk({
   })();
 
   // ── render ───────────────────────────────────────────────────────────
+  // An event campaign shows the event lockup instead of the office logo (the office still appears beside the agent).
+  const logoUrl = eventBrand ? null : agencyLogoUrl;
   const transparentLogo = transparentKioskLogo(logoUrl);
   const showPrice = ui.moved || ui.phase === 'thanks';
   const confirming = ui.phase === 'confirming';
@@ -343,6 +348,10 @@ export default function OpenHomeKiosk({
             style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
             data-testid="kiosk-logo"
           >
+            {eventBrand && (
+              // An event campaign: the event's central lockup, white on the brand-tinted photo, in place of the office logo.
+              <span className="drop-shadow"><EventBrandLockup brand={eventBrand} tone="dark" size="lg" /></span>
+            )}
             {transparentLogo ? (
               // The office's own white-on-transparent logo, straight on the photo: no box, a soft shadow for light photos.
               <Image
@@ -366,7 +375,7 @@ export default function OpenHomeKiosk({
                 draggable={false}
                 className="h-[clamp(44px,7vh,76px)] w-auto max-w-[44vw] rounded-xl bg-white/95 object-contain p-2 shadow-lg"
               />
-            ) : companyName ? (
+            ) : companyName && !eventBrand ? (
               <span className="text-[clamp(18px,2.6vw,30px)] font-bold tracking-tight drop-shadow">{companyName}</span>
             ) : null}
             {exitProgress && <span className="absolute -bottom-2 left-0 h-1 w-full animate-pulse rounded bg-white/70" aria-hidden="true" />}
@@ -380,7 +389,7 @@ export default function OpenHomeKiosk({
               {agentName && (
                 <div className="text-right leading-tight">
                   <p className="text-[clamp(14px,1.8vw,20px)] font-semibold drop-shadow">{agentName}</p>
-                  {companyName && logoUrl && <p className="text-xs text-white/80">{companyName}</p>}
+                  {companyName && (logoUrl || eventBrand) && <p className="text-xs text-white/80">{companyName}</p>}
                 </div>
               )}
             </div>
@@ -389,7 +398,7 @@ export default function OpenHomeKiosk({
 
         {/* Centre: address, price, slider, assurance copy */}
         <section className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
-          <p className="mb-3 rounded-full bg-white/15 px-4 py-1 text-xs font-bold uppercase tracking-[0.2em] backdrop-blur">Open home · Your price opinion</p>
+          <p className="mb-3 rounded-full bg-white/15 px-4 py-1 text-xs font-bold uppercase tracking-[0.2em] backdrop-blur">{eventBrand ? eventBrand.templates.kioskEyebrow : 'Open home · Your price opinion'}</p>
           <h1 className="max-w-[18ch] text-balance text-[clamp(30px,5.4vw,68px)] font-bold leading-[1.05] drop-shadow-lg sm:max-w-[26ch]">
             {addressLine || title}
           </h1>
@@ -480,6 +489,9 @@ export default function OpenHomeKiosk({
             Powered by
             <Image src="https://premarketvideos.b-cdn.net/assets/logo.png" alt="Premarket" width={96} height={24} unoptimized draggable={false} className="h-4 w-auto opacity-70 brightness-0 invert" />
           </p>
+          {eventBrand && showConceptNotice(eventBrand) && (
+            <p className="max-w-[60ch] text-center text-[10px] leading-snug text-white/45" data-testid="kiosk-concept-notice">{eventBrand.buyerConceptNotice}</p>
+          )}
         </footer>
 
         {syncText && (
