@@ -72,14 +72,20 @@ export async function ensurePlaces(db, eventId) {
   return missing.length;
 }
 
-/** Up to CANDIDATES claimable places (outside any transaction; the claim re-checks inside one). */
+/**
+ * Up to CANDIDATES claimable places (outside any transaction; the claim re-checks inside one). Each request starts its
+ * search at a random place number (wrapping round), so simultaneous requests look at different places instead of all
+ * racing for the lowest-numbered free ones.
+ */
 async function findCandidates(db, eventId, limit, nowMs, exclude) {
   const base = db.collection(PLACES).where('eventId', '==', eventId);
-  const [free, stale] = await Promise.all([
-    base.where('status', '==', 'free').where('index', '<', limit).limit(CANDIDATES).get(),
+  const start = Math.floor(Math.random() * Math.max(1, limit));
+  const [above, below, stale] = await Promise.all([
+    base.where('status', '==', 'free').where('index', '>=', start).where('index', '<', limit).orderBy('index').limit(CANDIDATES).get(),
+    base.where('status', '==', 'free').where('index', '<', start).orderBy('index').limit(CANDIDATES).get(),
     base.where('status', '==', 'reserved').where('expiresAtMs', '<=', nowMs).limit(CANDIDATES).get(),
   ]);
-  return [...free.docs, ...stale.docs]
+  return [...above.docs, ...below.docs, ...stale.docs]
     .map((d) => ({ id: d.id, ...d.data() }))
     .filter((p) => !exclude.has(p.id) && placeClaimable(p, limit, nowMs));
 }
