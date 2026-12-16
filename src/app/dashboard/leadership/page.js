@@ -37,8 +37,12 @@ export default function LeadershipPage() {
   }, [authLoading, uid, load]);
 
   useEffect(() => {
-    if (state.status === 'denied') router.replace('/dashboard');
-  }, [state.status, router]);
+    // A leadership-only account without Hub access would otherwise bounce between here and /dashboard: where events
+    // are switched on it goes to the event leadership dashboard instead (which shows its own "no access" page).
+    if (state.status === 'denied') {
+      router.replace(process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && isLeadershipOnly(userData) ? '/dashboard/yourday/leadership' : '/dashboard');
+    }
+  }, [state.status, router, userData]);
 
   if (state.status === 'ready') return <LeadershipHubView data={state.data} onSignOut={signOut} leadershipOnly={isLeadershipOnly(userData)} />;
 

@@ -27,8 +27,11 @@ export function useRequireAgent() {
       router.replace(BUYER_HOME);
       return;
     }
-    // Leadership-only accounts have no agent dashboard: keep them within the Leadership Hub.
-    if (isLeadershipOnly(userData) && !(pathname || '').startsWith('/dashboard/leadership')) {
+    // Leadership-only accounts have no agent dashboard: keep them within the Leadership Hub (or, where events are
+    // switched on, an event's leadership dashboard, which checks its own access).
+    const path = pathname || '';
+    const eventLeadership = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && path.startsWith('/dashboard/yourday/leadership');
+    if (isLeadershipOnly(userData) && !path.startsWith('/dashboard/leadership') && !eventLeadership) {
       router.replace('/dashboard/leadership');
     }
   }, [user, userData, loading, router, pathname]);

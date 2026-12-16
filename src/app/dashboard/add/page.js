@@ -263,6 +263,15 @@ function AddPropertyInner() {
   const ownPromoRequestId = useRef(null);
   const newRequestId = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}-0000000000`).replace(/[^A-Za-z0-9-]/g, '');
   const clearPromo = () => { setPromo(PROMO_IDLE); managedRequestId.current = null; ownPromoRequestId.current = null; };
+
+  // Your Day sponsored campaign (only where events are switched on: never in production until approved). Reached from
+  // the agent's Your Day workspace (?event=yourday-2027&allocation=…). The server creates the campaign together with its
+  // excluded billing record and its event attribution in one transaction; the agent pays nothing.
+  const eventMode = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && searchParams.get('event') === 'yourday-2027';
+  const eventAllocationId = eventMode ? (searchParams.get('allocation') || null) : null;
+  const eventRequestId = useRef(null);
+  // Hosted staging has no photo upload key: a staging-only button uses the site's own stock images instead.
+  const stagingSamplePhotos = eventMode && process.env.NEXT_PUBLIC_PREMARKET_STAGING === '1';
   const applyPromo = async () => {
     const code = promoInput.trim();
     if (!code || promo.status === 'checking') return;
@@ -706,11 +715,53 @@ function AddPropertyInner() {
     // a pricing lookup that never actually confirmed a real value
     // must never let a submission (and its charge) through, no
     // matter how the button's disabled state was reached.
-    if (!pricingReady) {
+    if (!eventMode && !pricingReady) {
       setErrors({ step: 'Unable to confirm current pricing. Please wait a moment or refresh the page before submitting.' });
       return;
     }
     if (!user) return;
+
+    if (eventMode) {
+      // The selling agent creates their own sponsored campaign (the place is theirs). Same property fields as below.
+      if (ownerUid) {
+        setErrors({ step: 'A sponsored Your Day campaign is created by the selling agent from their own Your Day workspace.' });
+        return;
+      }
+      try {
+        setIsSubmitting(true);
+        const existingUrls = images.filter((img) => typeof img === 'string');
+        const imageFiles = images.filter((img) => typeof img !== 'string');
+        if (!eventRequestId.current) eventRequestId.current = newRequestId();
+        const res = await authFetch('/api/events/yourday-2027/campaigns', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId: eventRequestId.current, allocationId: eventAllocationId, acceptTerms: termsAccepted,
+            agentId: selectedAgentId || null, pendingPhotos: imageFiles.length,
+            input: {
+              address, formattedAddress, ...addressPayload(addressInfo, country), ...campaignCountryFields(country), bathrooms, bedrooms, carSpaces, description, imageUrls: existingUrls,
+              ...(heroFocalPoint ? { heroFocalPoint } : {}),
+              features: Object.keys(features).filter((f) => features[f]),
+              location, price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
+            },
+          }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setErrors({ step: out.error || 'The sponsored campaign could not be created. Please try again.' });
+          setIsSubmitting(false);
+          return;
+        }
+        if (imageFiles.length > 0 || video) {
+          enqueuePropertyUpload({ propertyId: out.propertyId, userId: user.uid, label: `Media for ${formattedAddress || address || 'new campaign'}`, files: [...imageFiles], video });
+        }
+        router.push('/dashboard/yourday?created=1');
+      } catch (err) {
+        console.error('Sponsored campaign submit failed:', err);
+        setErrors({ step: 'Something went wrong. Please try again.' });
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     if (ownerUid) {
       // Office admin / BSO creating FOR the selling agent: the server checks authority, makes the selling agent the owner
@@ -1361,6 +1412,19 @@ function AddPropertyInner() {
                 <h2 className="font-serif text-[28px] sm:text-3xl leading-tight text-stone-900 mb-2">Add media</h2>
                 <p className="text-[15px] text-stone-500 mb-8">{VIDEO_UPLOADS_AVAILABLE ? 'Photos and an optional walkthrough video to showcase your property.' : 'Photos to showcase your property.'}</p>
 
+                {stagingSamplePhotos && (
+                  <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 flex items-center justify-between gap-3">
+                    <p className="text-sm text-amber-900">Staging demonstration: photo uploads are switched off here.</p>
+                    <button
+                      type="button"
+                      onClick={() => setImages(['hero-exterior-hd.jpg', 'interior-living.jpg', 'daytime-exterior.jpg'].map((f) => `${window.location.origin}/prototype-homepage/${f}`))}
+                      className="text-sm font-semibold text-amber-900 underline whitespace-nowrap"
+                    >
+                      Use sample photos
+                    </button>
+                  </div>
+                )}
+
                 {/* Unified drop zone */}
                 <div
                   onDragOver={(e) => { e.preventDefault(); setMediaDragging(true); }}
@@ -1603,6 +1667,7 @@ function AddPropertyInner() {
                   <p className="mt-3 text-sm text-[#e38100] font-medium">You must accept the terms to continue.</p>
                 )}
 
+                {!eventMode && (<>
                 {!testCampaign && promoAvailable && (
                   <div data-testid="promo-code" className="mt-5">
                     <label htmlFor="promo-code-input" className="block text-sm font-medium text-stone-900 mb-2">
@@ -1649,6 +1714,7 @@ function AddPropertyInner() {
                     )}
                   </div>
                 )}
+                </>)}
 
                 {testCampaignOffered && (
                   <label
@@ -1704,6 +1770,16 @@ function AddPropertyInner() {
               configurable setting (DEFAULT_BILLING_CYCLE_DAYS is a
               fixed constant in billingService.js), so that figure is
               safe to state directly. */}
+          {step === STEPS.TERMS && eventMode && (
+            <div data-testid="event-fee" className="mb-3 bg-sky-50 border border-sky-200 rounded-md px-4 py-3">
+              <p className="text-sm font-medium text-sky-950">Sponsored Your Day campaign: A$200 value, you pay $0</p>
+              <p className="text-xs text-sky-900 mt-1 leading-relaxed">
+                No Premarket campaign fee applies to this campaign, and it is never added to an invoice. Proposed partnership concept: subject to Harcourts approval.
+              </p>
+            </div>
+          )}
+          {/* A sponsored Your Day campaign shows only the notice above: none of the fee panels below. */}
+          {!eventMode && (<>
           {step === STEPS.TERMS && pricingLoadFailed && retail.state === 'none' && (
             <div className="mb-3 bg-red-50 border border-red-200 rounded-md px-4 py-3 flex items-center justify-between gap-3">
               <p className="text-sm text-red-700">
@@ -1785,6 +1861,7 @@ function AddPropertyInner() {
               </p>
             </div>
           )}
+          </>)}
           <div className="flex justify-between items-center">
             {step > STEPS.ADDRESS ? (
               <button
@@ -1807,10 +1884,10 @@ function AddPropertyInner() {
             ) : (
               <button
                 onClick={handleSubmit}
-                disabled={isSubmitting || !termsAccepted || !pricingReady}
+                disabled={isSubmitting || !termsAccepted || !pricingReady && !eventMode}
                 className="px-8 py-3 bg-[#e38100] hover:bg-[#cc7400] text-white text-sm font-medium tracking-wide rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isSubmitting ? 'Submitting...' : !pricingReady ? 'Confirming pricing…' : 'Submit Property'}
+                {isSubmitting ? 'Submitting...' : eventMode ? 'Create sponsored campaign' : !pricingReady ? 'Confirming pricing…' : 'Submit Property'}
               </button>
             )}
           </div>

@@ -38,8 +38,7 @@ export const YOURDAY = Object.freeze({
     valueAmount: 200,
     valueCurrency: 'AUD',
     payableAmount: 0,
-    perAgentLimit: 1,
-    perOfficeLimit: null,
+    perAgentLimit: 1, // no office or geographic quotas: places are first come, first served across AU and NZ
     reservationTtlHours: 72,
     requiresApproval: true,
   }),

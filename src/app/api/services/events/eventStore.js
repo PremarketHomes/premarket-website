@@ -81,7 +81,6 @@ export function effectiveConfig(def, runtime = null) {
     valueCurrency: def.sponsorship.valueCurrency,
     payableAmount: 0,
     perAgentLimit: clampInt(s.perAgentLimit, 1, 5, def.sponsorship.perAgentLimit),
-    perOfficeLimit: s.perOfficeLimit == null ? null : clampInt(s.perOfficeLimit, 1, cap, null),
     reservationTtlHours: clampInt(s.reservationTtlHours, 1, 24 * 30, def.sponsorship.reservationTtlHours),
     requiresApproval: s.requiresApproval !== false,
   };

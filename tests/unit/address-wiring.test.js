@@ -19,10 +19,10 @@ describe('create campaign (agent, BSO, office admin; own, managed and promo path
     expect(add).toContain('addressInfo.needsConfirmation');
     expect(add).toContain('Please confirm which address is correct.');
   });
-  it('sends the structured parts on all three creation paths (client, managed, promo)', () => {
+  it('sends the structured parts on all four creation paths (client, managed, promo, sponsored event)', () => {
     // checked against the campaign's explicitly chosen country (Australia unless New Zealand was chosen)
-    expect((add.match(/\.\.\.addressPayload\(addressInfo, country\)/g) || []).length).toBe(3);
-    expect((add.match(/\.\.\.campaignCountryFields\(country\)/g) || []).length).toBe(3);
+    expect((add.match(/\.\.\.addressPayload\(addressInfo, country\)/g) || []).length).toBe(4);
+    expect((add.match(/\.\.\.campaignCountryFields\(country\)/g) || []).length).toBe(4);
   });
   it('imported listings keep their unit before the street number', () => {
     expect((add.match(/importedStreet\(listing\)/g) || []).length).toBe(2);
