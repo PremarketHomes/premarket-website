@@ -23,6 +23,7 @@ import { analyticsEvent } from '../utils/analyticsEvents';
 import { registrationRecord } from '../utils/opinionRecords';
 import { getSwipeDirection } from '../utils/swipeGesture';
 import { computePriceOpinionRange } from '../utils/priceOpinionRange';
+import { currencyForCountry, labelCurrency } from '../utils/campaignCountry';
 import { shouldShowPersistentSlider } from '../utils/persistentSliderVisibility';
 import PreviewModeBanner from './property-page/PreviewModeBanner';
 import OpenHomeKiosk from './kiosk/OpenHomeKiosk';
@@ -567,23 +568,26 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
   // Explicit en-AU/AUD formatting rather than a bare `$` + toLocaleString()
   // concatenation — that relied on the runtime's default locale for digit
   // grouping, which is fine on most servers but not guaranteed.
+  // A New Zealand campaign (property.country 'NZ') shows the same format with
+  // its currency named: "NZ$1,250,000" (utils/campaignCountry.js).
+  const currency = currencyForCountry(property?.country);
   const formatMoney = (val) => {
-    if (!val) return '$0';
-    return new Intl.NumberFormat('en-AU', {
+    if (!val) return labelCurrency('$0', currency);
+    return labelCurrency(new Intl.NumberFormat('en-AU', {
       style: 'currency',
       currency: 'AUD',
       maximumFractionDigits: 0,
-    }).format(val);
+    }).format(val), currency);
   };
 
   const formatCompact = (val) => {
-    if (!val) return '$0';
-    return new Intl.NumberFormat('en-AU', {
+    if (!val) return labelCurrency('$0', currency);
+    return labelCurrency(new Intl.NumberFormat('en-AU', {
       style: 'currency',
       currency: 'AUD',
       notation: 'compact',
       maximumFractionDigits: 1,
-    }).format(val);
+    }).format(val), currency);
   };
 
   const getNestedValue = (obj, path) => {
@@ -863,6 +867,7 @@ export default function PropertyPageClient({ previewBrand, previewPropertyId, pr
         brandStyle={brandStyle}
         minPrice={minPrice}
         maxPrice={maxPrice}
+        currency={currency}
         demoMode={isPreviewDeployment() || searchParams.get('demo') === '1'}
         onExit={() => setIsIpadMode(false)}
         onOpinionPersisted={() => {

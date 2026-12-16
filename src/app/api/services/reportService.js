@@ -1,4 +1,5 @@
 import { separateOpinions } from './opinionPrivacy';
+import { isNewZealand, reportDayDate, reportDayLabelZone } from '../../utils/campaignCountry';
 import { isExcludedOpinion, exclusionSummary, exclusionNotice } from '../../utils/opinionExclusion';
 import { adminDb } from '../../firebase/adminApp';
 import { sendEmail } from './resendService';
@@ -40,6 +41,17 @@ function fmtTimestamp(ts) {
   const d = ts.toDate ? ts.toDate() : (ts._seconds ? new Date(ts._seconds * 1000) : new Date(ts));
   if (isNaN(d.getTime())) return '--';
   return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// Report days ('YYYY-MM-DD') are calendar days in the campaign's own time zone (opinionPrivacy.js). Australia: shown
+// exactly as before. New Zealand: shown as that same calendar day, whatever the server's time zone.
+function fmtReportDay(day, country) {
+  if (!isNewZealand(country)) return fmtTimestamp(`${day}T00:00:00+10:00`);
+  return reportDayDate(day, country).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: reportDayLabelZone(country) });
+}
+function fmtWeekLabel(weekOf, country) {
+  if (!isNewZealand(country)) return new Date(`${weekOf}T00:00:00+10:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Brisbane' });
+  return reportDayDate(weekOf, country).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: reportDayLabelZone(country) });
 }
 
 function buildPriceDistribution(opinions, bucketCount = 5) {
@@ -105,7 +117,8 @@ export async function buildReport(propertyId) {
   // Registered buyers WITHOUT their price, and figures that never reduce to one registered buyer's price
   // (opinionPrivacy.js; the same rules as the Report page). Identity: typed registration details first, the linked
   // account only filling gaps (utils/registrationIdentity.js), resolved inside separateOpinions.
-  const separated = separateOpinions(offersSnap.docs.map((d) => ({ id: d.id, ...d.data() })), { buyers: userMap });
+  // Days and weeks in the campaign's own calendar: Brisbane for Australia (as before), Auckland for New Zealand.
+  const separated = separateOpinions(offersSnap.docs.map((d) => ({ id: d.id, ...d.data() })), { buyers: userMap, country: property.country });
   const seriousBuyerDetails = separated.registrations.map((r) => ({
     name: r.name || 'Name not given',
     email: r.email,
@@ -335,7 +348,7 @@ export async function generateReportPDF(report) {
 
         // Registration date (right). Never their price opinion: prices are reported anonymously only.
         doc.font('Helvetica').fontSize(8).fillColor(grey);
-        if (b.registeredOn) doc.text(`Registered ${fmtTimestamp(`${b.registeredOn}T00:00:00+10:00`)}`, 350, cardTop + 8, { width: 190, align: 'right' });
+        if (b.registeredOn) doc.text(`Registered ${fmtReportDay(b.registeredOn, report.property.country)}`, 350, cardTop + 8, { width: 190, align: 'right' });
 
         // Row 2: Finance, Interest, Badges
         const row2Y = cardTop + 40;
@@ -390,7 +403,7 @@ export async function generateReportPDF(report) {
 
       // Parse dates and sort
       const points = weeklyPoints
-        .map((w) => ({ date: new Date(`${w.weekOf}T00:00:00+10:00`), price: w.median }))
+        .map((w) => ({ date: reportDayDate(w.weekOf, report.property.country), price: w.median }))
         .sort((a, b) => a.date - b.date);
 
       const minTime = points[0].date.getTime();
@@ -637,7 +650,7 @@ export async function gatherReport(email, propertyId, name) {
               </div>
             </td>
             <td style="padding:12px 14px; text-align:right; vertical-align:top;">
-              ${b.registeredOn ? `<div style="font-size:11px; color:#64748B;">Registered ${fmtTimestamp(`${b.registeredOn}T00:00:00+10:00`)}</div>` : ''}
+              ${b.registeredOn ? `<div style="font-size:11px; color:#64748B;">Registered ${fmtReportDay(b.registeredOn, report.property.country)}</div>` : ''}
             </td>
           </tr>
           <tr>
@@ -673,7 +686,7 @@ export async function gatherReport(email, propertyId, name) {
             <td style="padding:8px 12px; color:#64748B; font-size:11px; font-weight:bold;">Median Price</td>
           </tr>
           ${weeks.map((w) => {
-            const label = new Date(`${w.weekOf}T00:00:00+10:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Brisbane' });
+            const label = fmtWeekLabel(w.weekOf, report.property.country);
             return `
           <tr>
             <td style="padding:8px 12px; color:#1E293B;">${label}</td>

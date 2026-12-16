@@ -8,22 +8,49 @@
 //   - "Can't find the correct address? Enter it manually" accepts any valid Australian address;
 //   - the building's coordinates are kept separately from the confirmed display address: they come from the picked
 //     place, or are looked up again (Google geocoder, falling back to the suburb) only when the building changes.
+// `country` ('AU' default, or 'NZ') is the campaign's country, chosen explicitly by the page. Australia: exactly as
+// before. New Zealand: suggestions and lookups in New Zealand only, and manual entry with suburb, town / city, region
+// (full name) and 4-digit postcode; the value handed to the page then carries `city` and `country: 'NZ'`.
 // Rules: src/app/utils/propertyAddress.js. Server-side checks: managedCampaignService / propertyAddressService.
 import { useEffect, useRef, useState } from 'react';
 import { Autocomplete } from '@react-google-maps/api';
 import { MapPin, AlertTriangle, PencilLine, Search } from 'lucide-react';
 import {
-  AU_STATES, areaLine, composeAddress, displayAddressFor, partsFromDisplayAddress, reconcileSelection,
+  AU_STATES, NZ_REGIONS, areaLine, composeAddress, displayAddressFor, partsFromDisplayAddress, reconcileSelection,
   validateAddressParts, addressMateriallyChanged,
 } from '../utils/propertyAddress';
+import { countryOf, normalizeCountry } from '../utils/campaignCountry';
 
 const EMPTY_PARTS = { unitNumber: '', streetNumber: '', streetName: '', suburb: '', state: '', postcode: '' };
+const EMPTY_NZ_PARTS = { ...EMPTY_PARTS, city: '' };
 
 /** The address value for an existing campaign (edit page). */
 export function addressFromProperty(p = {}) {
+  if (countryOf(p) === 'NZ') return nzAddressFromProperty(p);
   const parsed = partsFromDisplayAddress(p.formattedAddress || '');
   const pick = (k) => (typeof p[k] === 'string' && p[k] ? p[k] : parsed[k] || '');
   const parts = { unitNumber: pick('unitNumber'), streetNumber: pick('streetNumber'), streetName: pick('streetName'), suburb: pick('suburb'), state: pick('state'), postcode: pick('postcode') };
+  return {
+    formattedAddress: p.formattedAddress || '',
+    address: p.address || areaLine(parts),
+    location: p.location || null,
+    locationSource: p.locationSource || (p.location ? 'existing' : 'none'),
+    ...parts,
+    addressSource: p.addressSource || 'existing',
+    googlePlaceId: p.googlePlaceId || null,
+    valid: !!p.formattedAddress,
+    needsConfirmation: false,
+  };
+}
+
+// A New Zealand campaign's saved address: its stored parts, else read from its display address.
+function nzAddressFromProperty(p) {
+  const parsed = partsFromDisplayAddress(p.formattedAddress || '', { country: 'NZ' });
+  const pick = (k) => (typeof p[k] === 'string' && p[k] ? p[k] : parsed[k] || '');
+  const parts = {
+    unitNumber: pick('unitNumber'), streetNumber: pick('streetNumber'), streetName: pick('streetName'), suburb: pick('suburb'),
+    city: pick('city'), state: pick('state'), postcode: pick('postcode'), country: 'NZ',
+  };
   return {
     formattedAddress: p.formattedAddress || '',
     address: p.address || areaLine(parts),
@@ -42,22 +69,27 @@ export function addressFromProperty(p = {}) {
  * Best effort and never a blocker: if the geocoder is unavailable or refuses (e.g. not enabled for the key), the
  * address is still saved exactly as entered, just without a map pin. Only a definite "no results" for BOTH the
  * building and the suburb asks the person to check the suburb and postcode.
+ * New Zealand parts (`country: 'NZ'`) are looked up in New Zealand only.
  */
 export async function geocodeParts(parts, maps = typeof window !== 'undefined' ? window.google?.maps : null) {
   const geocoder = maps?.Geocoder ? new maps.Geocoder() : null;
   if (!geocoder) return { location: null, source: 'none' };
+  const nz = normalizeCountry(parts?.country) === 'NZ';
   const run = (address) => new Promise((resolve) => {
     try {
-      geocoder.geocode({ address, componentRestrictions: { country: 'AU' } }, (results, status) => {
+      geocoder.geocode({ address, componentRestrictions: { country: nz ? 'NZ' : 'AU' } }, (results, status) => {
         const loc = status === 'OK' && results?.[0]?.geometry?.location;
         resolve({ status, location: loc ? { latitude: loc.lat(), longitude: loc.lng() } : null });
       });
     } catch { resolve({ status: 'ERROR', location: null }); }
   });
-  const building = await run(`${parts.streetNumber} ${parts.streetName}, ${parts.suburb} ${parts.state} ${parts.postcode}, Australia`);
+  const nzArea = () => [parts.suburb && parts.suburb !== parts.city ? parts.suburb : '', [parts.city, parts.postcode].filter(Boolean).join(' '), 'New Zealand'].filter(Boolean).join(', ');
+  const building = await run(nz
+    ? `${parts.streetNumber} ${parts.streetName}, ${nzArea()}`
+    : `${parts.streetNumber} ${parts.streetName}, ${parts.suburb} ${parts.state} ${parts.postcode}, Australia`);
   if (building.location) return { location: building.location, source: 'geocoded' };
   if (building.status !== 'ZERO_RESULTS') return { location: null, source: 'none' };
-  const suburb = await run(`${parts.suburb} ${parts.state} ${parts.postcode}, Australia`);
+  const suburb = await run(nz ? nzArea() : `${parts.suburb} ${parts.state} ${parts.postcode}, Australia`);
   if (suburb.location) return { location: suburb.location, source: 'suburb' };
   return { location: null, source: suburb.status === 'ZERO_RESULTS' ? 'not-found' : 'none' };
 }
@@ -65,7 +97,12 @@ export async function geocodeParts(parts, maps = typeof window !== 'undefined' ?
 const inputCls = 'w-full px-3 py-3 rounded-md border border-stone-300 bg-white focus:border-[#e38100] focus:ring-1 focus:ring-[#e38100]/30 outline-none transition-colors text-stone-900 text-base';
 const linkCls = 'inline-flex items-center gap-1.5 text-sm font-medium text-[#b45f00] hover:text-[#e38100] underline-offset-2 hover:underline';
 
-export default function AddressField({ mapsLoaded, value, onChange, idPrefix = 'address', original = null }) {
+export default function AddressField({ mapsLoaded, value, onChange, idPrefix = 'address', original = null, country = 'AU' }) {
+  const nz = normalizeCountry(country) === 'NZ';
+  const countryOpt = { country: nz ? 'NZ' : 'AU' };
+  const emptyParts = nz ? EMPTY_NZ_PARTS : EMPTY_PARTS;
+  // New Zealand parts carry their town / city and country; Australian parts are exactly as before.
+  const nzExtra = (src) => (nz ? { city: src?.city || '', country: 'NZ' } : {});
   const autocompleteRef = useRef(null);
   // An existing campaign's saved address (edit page): its coordinates are reused while the building stays the same.
   const baseline = useRef(original || (value && value.addressSource === 'existing' ? value : null));
@@ -76,7 +113,7 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
   const [google, setGoogle] = useState(null);      // the parsed place last picked
   const [conflict, setConflict] = useState(null);
   const [keptUnit, setKeptUnit] = useState(null);
-  const [manual, setManual] = useState({ ...EMPTY_PARTS });
+  const [manual, setManual] = useState({ ...emptyParts });
   const [manualErrors, setManualErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -135,12 +172,12 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
   const handlePlaceChanged = async () => {
     const place = autocompleteRef.current?.getPlace?.();
     if (!place || !place.address_components) return; // Enter pressed without choosing a suggestion
-    const r = reconcileSelection({ typed: typedRef.current, place });
+    const r = reconcileSelection({ typed: typedRef.current, place, ...countryOpt });
     setGoogle(r.google);
     setKeptUnit(r.keptUnit);
     if (r.incomplete) {
       // A street or suburb, not a street address: carry over what we know and let them finish it.
-      setManual({ ...EMPTY_PARTS, ...r.parts });
+      setManual({ ...emptyParts, ...r.parts });
       setMode('manual');
       setNotice({ tone: 'info', text: 'That suggestion isn’t a full street address. Please complete it below.' });
       emit({ valid: false, needsConfirmation: false });
@@ -153,10 +190,10 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
       return;
     }
     setConflict(null);
-    const check = validateAddressParts(r.parts);
+    const check = validateAddressParts(r.parts, countryOpt);
     if (!check.ok) {
       // Rare: Google left something out (e.g. no postcode). Finish it in the manual form, prefilled.
-      setManual({ ...EMPTY_PARTS, ...r.parts });
+      setManual({ ...emptyParts, ...r.parts });
       setManualErrors(check.errors);
       setMode('manual');
       setNotice({ tone: 'info', text: 'Google’s suggestion is missing part of the address. Please complete it below.' });
@@ -172,18 +209,18 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
     if (!c || !g) return;
     const chosen = which === 'typed' ? c.typed : c.google;
     setConflict(null);
-    await commit({ unitNumber: chosen.unitNumber, streetNumber: chosen.streetNumber, streetName: g.streetName, suburb: g.suburb, state: g.state, postcode: g.postcode },
+    await commit({ unitNumber: chosen.unitNumber, streetNumber: chosen.streetNumber, streetName: g.streetName, suburb: g.suburb, state: g.state, postcode: g.postcode, ...nzExtra(g) },
       { source: which === 'typed' ? 'google-corrected' : 'google', googleRef: g, pickedLocation: g.location });
   };
 
   const setUnit = (unit) => {
     const cur = valueRef.current;
-    const parts = { unitNumber: unit.trim(), streetNumber: cur.streetNumber, streetName: cur.streetName, suburb: cur.suburb, state: cur.state, postcode: cur.postcode };
-    const check = validateAddressParts(parts);
+    const parts = { unitNumber: unit.trim(), streetNumber: cur.streetNumber, streetName: cur.streetName, suburb: cur.suburb, state: cur.state, postcode: cur.postcode, ...nzExtra(cur) };
+    const check = validateAddressParts(parts, countryOpt);
     if (check.errors.unitNumber) { setNotice({ tone: 'error', text: check.errors.unitNumber }); return; }
     if (!check.ok) {
       // An older saved address we can't fully read (e.g. no suburb or postcode): finish it in the manual form.
-      setManual({ ...EMPTY_PARTS, ...check.parts });
+      setManual({ ...emptyParts, ...check.parts });
       setManualErrors(check.errors);
       setMode('manual');
       setNotice({ tone: 'info', text: 'Please check the rest of the address below.' });
@@ -202,10 +239,10 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
   const openManual = () => {
     if (valueRef.current?.needsConfirmation) emit({ needsConfirmation: false });
     const value = valueRef.current;
-    setManual({ ...EMPTY_PARTS, ...(value?.streetNumber || value?.suburb ? {
+    setManual({ ...emptyParts, ...(value?.streetNumber || value?.suburb ? {
       unitNumber: value.unitNumber || '', streetNumber: value.streetNumber || '', streetName: value.streetName || '',
-      suburb: value.suburb || '', state: value.state || '', postcode: value.postcode || '',
-    } : (() => { const t = partsFromDisplayAddress(typed); return { ...t, streetName: t.streetName.split(',')[0] }; })()) });
+      suburb: value.suburb || '', state: value.state || '', postcode: value.postcode || '', ...(nz ? { city: value.city || '' } : {}),
+    } : (() => { const t = partsFromDisplayAddress(typed, countryOpt); return { ...t, streetName: t.streetName.split(',')[0] }; })()) });
     setManualErrors({});
     setConflict(null);
     setMode('manual');
@@ -213,7 +250,7 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
 
   const confirmManual = async (e) => {
     e?.preventDefault?.();
-    const check = validateAddressParts(manual);
+    const check = validateAddressParts(manual, countryOpt);
     setManualErrors(check.errors);
     if (!check.ok) return;
     const ok = await commit(check.parts, { source: 'manual' });
@@ -230,7 +267,9 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
             <Autocomplete
               onLoad={(ref) => (autocompleteRef.current = ref)}
               onPlaceChanged={handlePlaceChanged}
-              options={{ componentRestrictions: { country: 'au' }, types: ['address'], fields: ['address_components', 'formatted_address', 'geometry', 'place_id'] }}
+              options={nz
+                ? { componentRestrictions: { country: 'nz' }, types: ['address'], fields: ['address_components', 'formatted_address', 'geometry', 'place_id'] }
+                : { componentRestrictions: { country: 'au' }, types: ['address'], fields: ['address_components', 'formatted_address', 'geometry', 'place_id'] }}
             >
               <div className="relative">
                 <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
@@ -239,7 +278,7 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
                   type="text"
                   value={typed}
                   onChange={(e) => setTyped(e.target.value)}
-                  placeholder="123 Main Street, Sydney NSW"
+                  placeholder={nz ? '12 Example Street, Ponsonby, Auckland' : '123 Main Street, Sydney NSW'}
                   autoComplete="off"
                   className="w-full pl-12 pr-4 py-4 rounded-md border border-stone-300 bg-white focus:border-[#e38100] focus:ring-1 focus:ring-[#e38100]/30 outline-none transition-colors text-stone-900 text-base"
                 />
@@ -272,7 +311,7 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {['typed', 'google'].map((which) => {
               const v = conflict[which];
-              const label = composeAddress({ ...v, streetName: google?.streetName, suburb: google?.suburb, state: google?.state, postcode: google?.postcode });
+              const label = composeAddress({ ...v, streetName: google?.streetName, suburb: google?.suburb, state: google?.state, postcode: google?.postcode, ...nzExtra(google) });
               return (
                 <button key={which} type="button" onClick={() => chooseConflict(which)} disabled={busy}
                   className="text-left p-3 rounded-md border border-stone-300 bg-white hover:border-[#e38100] disabled:opacity-50">
@@ -311,12 +350,18 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
         <form onSubmit={confirmManual} noValidate className="p-4 rounded-md border border-stone-200 bg-white" data-testid="address-manual">
           <p className="text-sm font-medium text-stone-800 mb-3">Enter the property address</p>
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-            {[
+            {(nz ? [
+              ['unitNumber', 'Unit / flat (optional)', 'sm:col-span-2', 'e.g. 2'],
+              ['streetNumber', 'Street number', 'sm:col-span-2', 'e.g. 15'],
+              ['streetName', 'Street name', 'col-span-2 sm:col-span-6', 'e.g. Ponsonby Road'],
+              ['suburb', 'Suburb (optional)', 'col-span-2 sm:col-span-3', 'e.g. Ponsonby'],
+              ['city', 'Town / city', 'col-span-2 sm:col-span-3', 'e.g. Auckland'],
+            ] : [
               ['unitNumber', 'Unit / apt (optional)', 'sm:col-span-2', 'e.g. 7'],
               ['streetNumber', 'Street number', 'sm:col-span-2', 'e.g. 2311'],
               ['streetName', 'Street name', 'col-span-2 sm:col-span-6', 'e.g. Gold Coast Highway'],
               ['suburb', 'Suburb', 'col-span-2 sm:col-span-3', 'e.g. Mermaid Beach'],
-            ].map(([key, label, span, ph]) => (
+            ]).map(([key, label, span, ph]) => (
               <div key={key} className={span}>
                 <label htmlFor={`${idPrefix}-${key}`} className="block text-xs font-medium text-stone-600 mb-1">{label}</label>
                 <input id={`${idPrefix}-${key}`} type="text" value={manual[key]} placeholder={ph}
@@ -325,17 +370,17 @@ export default function AddressField({ mapsLoaded, value, onChange, idPrefix = '
                 {manualErrors[key] && <p className="mt-1 text-xs text-red-600">{manualErrors[key]}</p>}
               </div>
             ))}
-            <div className="sm:col-span-1">
-              <label htmlFor={`${idPrefix}-state`} className="block text-xs font-medium text-stone-600 mb-1">State</label>
+            <div className={nz ? 'col-span-2 sm:col-span-4' : 'sm:col-span-1'}>
+              <label htmlFor={`${idPrefix}-state`} className="block text-xs font-medium text-stone-600 mb-1">{nz ? 'Region' : 'State'}</label>
               <select id={`${idPrefix}-state`} value={manual.state} onChange={(e) => setManual((m) => ({ ...m, state: e.target.value }))} aria-invalid={!!manualErrors.state} className={inputCls}>
                 <option value="">—</option>
-                {AU_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {(nz ? NZ_REGIONS : AU_STATES).map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
               {manualErrors.state && <p className="mt-1 text-xs text-red-600">{manualErrors.state}</p>}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor={`${idPrefix}-postcode`} className="block text-xs font-medium text-stone-600 mb-1">Postcode</label>
-              <input id={`${idPrefix}-postcode`} type="text" inputMode="numeric" maxLength={4} value={manual.postcode} placeholder="e.g. 4218"
+              <input id={`${idPrefix}-postcode`} type="text" inputMode="numeric" maxLength={4} value={manual.postcode} placeholder={nz ? 'e.g. 1011' : 'e.g. 4218'}
                 onChange={(e) => setManual((m) => ({ ...m, postcode: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
                 aria-invalid={!!manualErrors.postcode} className={inputCls} />
               {manualErrors.postcode && <p className="mt-1 text-xs text-red-600">{manualErrors.postcode}</p>}

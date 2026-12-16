@@ -10,6 +10,7 @@ import { sellingAgentThemeLookup } from './teamThemes';
 import { managedTeamOf, isTeamManagerFor } from './teamAccess';
 import { countsAsOpinion } from '../../utils/opinionRecords';
 import { validateAddressParts, displayAddressMatchesParts, addressMateriallyChanged, partsFromDisplayAddress, areaLine } from '../../utils/propertyAddress';
+import { normalizeCountry, countryOf, campaignCountryFields } from '../../utils/campaignCountry';
 
 /**
  * Office-managed campaigns, built on the EXISTING property model (no second campaign system).
@@ -187,7 +188,7 @@ const isHttpsImage = (u) => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.te
 // The display address (formattedAddress) is what people confirmed; the structured parts and the building's coordinates
 // are kept alongside it. Every unit-bearing address is checked so the unit sits immediately before its street number.
 export const ADDRESS_FIELDS = ['address', 'formattedAddress', 'location', 'locationSource', 'unitNumber', 'streetNumber',
-  'streetName', 'suburb', 'state', 'postcode', 'addressSource', 'googlePlaceId'];
+  'streetName', 'suburb', 'state', 'postcode', 'addressSource', 'googlePlaceId', 'city'];
 const ADDRESS_SOURCES = new Set(['google', 'google-corrected', 'manual', 'agentbox', 'rex', 'existing', 'existing-edited']);
 const LOCATION_SOURCES = new Set(['google-place', 'geocoded', 'suburb', 'existing', 'none', 'agentbox', 'rex']);
 const cleanAddressText = (v, max) => (typeof v === 'string' ? v.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>{}\\^`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -201,11 +202,13 @@ function validLocation(loc) {
  * Optional structured address parts sent with a campaign. None sent (an older client or the mobile app): {} and the
  * display address is used as before. Any sent: they must be a valid Australian address AND agree with the display
  * address (a unit immediately before its street number), otherwise the request is refused rather than guessed.
+ * `country` 'NZ' (the campaign's explicit country): a valid New Zealand address instead, with its town / city.
  */
-export function sanitizeAddressParts(input, { formattedAddress }) {
-  const sent = ['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode'].some((k) => typeof input?.[k] === 'string' && input[k].trim());
+export function sanitizeAddressParts(input, { formattedAddress, country }) {
+  const nz = normalizeCountry(country) === 'NZ';
+  const sent = ['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode', ...(nz ? ['city'] : [])].some((k) => typeof input?.[k] === 'string' && input[k].trim());
   if (!sent) return {};
-  const check = validateAddressParts(input);
+  const check = validateAddressParts(input, { country: nz ? 'NZ' : 'AU' });
   if (!check.ok) throw new ManagedCampaignError(Object.values(check.errors)[0]);
   if (!displayAddressMatchesParts(formattedAddress, check.parts)) {
     throw new ManagedCampaignError('The address doesn’t match its unit and street number. Please confirm the address.');
@@ -217,6 +220,7 @@ export function sanitizeAddressParts(input, { formattedAddress }) {
     suburb: check.parts.suburb,
     state: check.parts.state,
     postcode: check.parts.postcode,
+    ...(nz ? { city: check.parts.city } : {}),
     addressSource: ADDRESS_SOURCES.has(input.addressSource) ? input.addressSource : 'manual',
     googlePlaceId: str(input.googlePlaceId, 300) || null,
     locationSource: LOCATION_SOURCES.has(input.locationSource) ? input.locationSource : (validLocation(input.location) ? 'google-place' : 'none'),
@@ -243,10 +247,12 @@ export function sanitizePropertyInput(input) {
   const price = String(input.price ?? '').replace(/[^0-9]/g, '');
   if (!price) throw new ManagedCampaignError('An estimated price is required');
   const formattedAddress = cleanAddressText(input.formattedAddress, 300) || address;
+  // The campaign's country is explicit ('NZ' only when chosen; anything else is Australia, which stores nothing new).
+  const country = normalizeCountry(input.country);
   return {
     address,
     formattedAddress,
-    ...sanitizeAddressParts(input, { formattedAddress }),
+    ...sanitizeAddressParts(input, { formattedAddress, country }),
     bathrooms: num(input.bathrooms), bedrooms: num(input.bedrooms), carSpaces: num(input.carSpaces),
     description: str(input.description, 10000),
     imageUrls,
@@ -259,6 +265,7 @@ export function sanitizePropertyInput(input) {
     propertyType: Number.isInteger(input.propertyType) && input.propertyType >= 1 && input.propertyType <= 20 ? input.propertyType : null,
     listingStatus,
     showSuburbOnly: input.showSuburbOnly === true,
+    ...campaignCountryFields(country),
   };
 }
 
@@ -431,6 +438,8 @@ const EDIT_FORM_FIELDS = [
   'squareFootage', 'features', 'imageUrls', 'heroFocalPoint', 'videoUrl', 'showSuburbOnly', 'isEager',
   'formattedAddress', 'address', 'unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode',
   'googlePlaceId', 'addressSource', 'locationSource',
+  // New Zealand campaigns only (absent on Australian campaigns, so their view is unchanged).
+  'city', 'country', 'currency',
 ];
 export function editFormView(property = {}) {
   const out = {};
@@ -507,6 +516,8 @@ export async function updateManagedDetails(db, { actorUid, propertyId, input }) 
   for (const k of ADDRESS_FIELDS) if (k !== 'address' && k !== 'formattedAddress') delete detailsInput[k];
   const fields = sanitizePropertyInput(detailsInput);
   for (const k of ADDRESS_FIELDS) delete fields[k];
+  // A campaign's country is chosen when it is created; a details edit never changes it.
+  delete fields.country; delete fields.currency;
   const patch = {
     ...fields,
     heroFocalPoint: fields.heroFocalPoint || null,
@@ -546,15 +557,18 @@ export async function updateCampaignAddress(db, { actorUid, propertyId, input, s
   if (!input || typeof input !== 'object') throw new ManagedCampaignError('Invalid address');
   const formattedAddress = cleanAddressText(input.formattedAddress, 300);
   if (!formattedAddress) throw new ManagedCampaignError('A property address is required');
-  const check = validateAddressParts(input);
+  // The campaign's own stored country decides the address rules (absent = Australia); a request can't change it.
+  const nz = countryOf(property) === 'NZ';
+  const partKeys = ['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode', ...(nz ? ['city'] : [])];
+  const check = nz ? validateAddressParts(input, { country: 'NZ' }) : validateAddressParts(input);
   if (!check.ok) throw new ManagedCampaignError(Object.values(check.errors)[0]);
   if (!displayAddressMatchesParts(formattedAddress, check.parts)) {
     throw new ManagedCampaignError('The address doesn’t match its unit and street number. Please confirm the address.');
   }
   const parts = check.parts;
   const before = {
-    ...partsFromDisplayAddress(property.formattedAddress || ''),
-    ...Object.fromEntries(['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode'].filter((k) => typeof property[k] === 'string' && property[k]).map((k) => [k, property[k]])),
+    ...(nz ? partsFromDisplayAddress(property.formattedAddress || '', { country: 'NZ' }) : partsFromDisplayAddress(property.formattedAddress || '')),
+    ...Object.fromEntries(partKeys.filter((k) => typeof property[k] === 'string' && property[k]).map((k) => [k, property[k]])),
   };
   const buildingChanged = addressMateriallyChanged(before, parts);
   let location = validLocation(property.location);
@@ -575,13 +589,14 @@ export async function updateCampaignAddress(db, { actorUid, propertyId, input, s
     suburb: parts.suburb,
     state: parts.state,
     postcode: parts.postcode,
+    ...(nz ? { city: parts.city } : {}),
     addressSource: ADDRESS_SOURCES.has(input.addressSource) ? input.addressSource : 'manual',
     googlePlaceId: str(input.googlePlaceId, 300) || property.googlePlaceId || null,
     location,
     locationSource,
   };
   const unchanged = next.formattedAddress === property.formattedAddress
-    && ['unitNumber', 'streetNumber', 'streetName', 'suburb', 'state', 'postcode'].every((k) => (property[k] ?? null) === (next[k] ?? null));
+    && partKeys.every((k) => (property[k] ?? null) === (next[k] ?? null));
   if (unchanged) return { propertyId, role, changed: false, locationChanged: false };
 
   await ref.update({ ...next, updatedAt: FieldValue.serverTimestamp() });

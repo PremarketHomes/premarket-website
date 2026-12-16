@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import AgentSelector from '../../../components/AgentSelector';
 import AddressField, { addressFromProperty } from '../../../components/AddressField';
+import { countryOf, currencyForCountry, labelCurrency } from '../../../utils/campaignCountry';
 import AgentModal from '../../../components/AgentModal';
 import ImagePositioner from '../../../components/ImagePositioner';
 import { cropAreaToObjectPosition } from '../../../utils/imageCrop';
@@ -88,6 +89,8 @@ export default function EditPropertyPage() {
   // (validated, audited, coordinates kept unless the building changes); other edits never touch the address.
   const [addressInfo, setAddressInfo] = useState({ valid: false });
   const [originalAddress, setOriginalAddress] = useState(null);
+  // The campaign's stored country ('AU' when absent). Chosen when the campaign was created; not changed here.
+  const [country, setCountry] = useState('AU');
   const savedAddress = useRef('');
   const handleAddressChange = (info) => {
     setAddressInfo(info);
@@ -194,6 +197,7 @@ export default function EditPropertyPage() {
         setFormattedAddress(p.formattedAddress || '');
         setAddress(p.address || '');
         setLocation(p.location || null);
+        setCountry(countryOf(p));
         setAddressInfo(addressFromProperty(p));
         setOriginalAddress(addressFromProperty(p));
         savedAddress.current = p.formattedAddress || '';
@@ -289,15 +293,16 @@ export default function EditPropertyPage() {
   const formattedPrice = useMemo(() => {
     if (!priceRaw) return '';
     try {
-      return Intl.NumberFormat('en-AU', {
+      // Same "$" format for both countries; a New Zealand campaign names its currency ("NZ$750,000").
+      return labelCurrency(Intl.NumberFormat('en-AU', {
         style: 'currency',
         currency: 'AUD',
         maximumFractionDigits: 0,
-      }).format(Number(priceRaw));
+      }).format(Number(priceRaw)), currencyForCountry(country));
     } catch {
       return '';
     }
-  }, [priceRaw]);
+  }, [priceRaw, country]);
 
   // Saves a changed address (no-op when unchanged). Same campaign, link, opinions, photos and charge.
   const saveAddressIfChanged = async () => {
@@ -309,6 +314,7 @@ export default function EditPropertyPage() {
         formattedAddress: addressInfo.formattedAddress,
         unitNumber: addressInfo.unitNumber || '', streetNumber: addressInfo.streetNumber, streetName: addressInfo.streetName,
         suburb: addressInfo.suburb, state: addressInfo.state, postcode: addressInfo.postcode,
+        ...(country === 'NZ' ? { city: addressInfo.city || '' } : {}), // the server checks it against the campaign's own country
         addressSource: addressInfo.addressSource, googlePlaceId: addressInfo.googlePlaceId || null,
         location: addressInfo.location || null, locationSource: addressInfo.locationSource,
       }),
@@ -633,7 +639,7 @@ export default function EditPropertyPage() {
                 <h2 className="text-2xl font-bold text-slate-900 mb-2">Where is the property?</h2>
                 <p className="text-slate-500 mb-6">Correct the address here: add a unit number, choose a suggestion, or enter it manually. The campaign link, opinions and photos stay the same.</p>
 
-                <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="edit-address" original={originalAddress} />
+                <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="edit-address" original={originalAddress} country={country} key={country} />
 
                 {/* Show Address Toggle */}
                 {address && (

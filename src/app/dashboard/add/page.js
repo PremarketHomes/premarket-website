@@ -44,12 +44,14 @@ import { onSnapshot, query, where } from 'firebase/firestore';
 import AgentSelector from '../../components/AgentSelector';
 import AddressField from '../../components/AddressField';
 import { validateAddressParts, displayAddressMatchesParts, importedStreet } from '../../utils/propertyAddress';
+import { normalizeCountry, campaignCountryFields, currencyForCountry, labelCurrency } from '../../utils/campaignCountry';
 
 // Structured address parts sent with a new campaign (only when they are valid and agree with the display address;
-// otherwise nothing extra is sent and the display address is used exactly as before).
-function addressPayload(info) {
+// otherwise nothing extra is sent and the display address is used exactly as before). `country`: the campaign's
+// explicitly chosen country (Australia unless New Zealand was chosen).
+function addressPayload(info, country) {
   if (!info?.streetNumber) return {};
-  const check = validateAddressParts(info);
+  const check = normalizeCountry(country) === 'NZ' ? validateAddressParts(info, { country: 'NZ' }) : validateAddressParts(info);
   if (!check.ok || !displayAddressMatchesParts(info.formattedAddress, check.parts)) return {};
   return {
     ...check.parts,
@@ -144,6 +146,10 @@ function AddPropertyInner() {
 
   const [step, setStep] = useState(STEPS.ADDRESS);
 
+  // The property's country: Australia unless New Zealand is chosen explicitly (the control above the address, or a
+  // ?country=NZ link). Only a New Zealand campaign stores it (country + currency); Australian campaigns are unchanged.
+  const [country, setCountry] = useState(() => normalizeCountry(searchParams.get('country')));
+
   // Property fields
   const [formattedAddress, setFormattedAddress] = useState('');
   // The confirmed address from AddressField (display address, parts, coordinates, where it came from).
@@ -153,6 +159,13 @@ function AddPropertyInner() {
     setFormattedAddress(info.valid ? info.formattedAddress || '' : '');
     setAddress(info.valid ? info.address || '' : '');
     setLocation(info.location || null);
+  };
+  // Changing the country starts the address again (an address is only ever checked against its own country's rules).
+  const chooseCountry = (next) => {
+    const c = normalizeCountry(next);
+    if (c === country) return;
+    setCountry(c);
+    handleAddressChange({ valid: false });
   };
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState(null);
@@ -519,15 +532,16 @@ function AddPropertyInner() {
   const formattedPrice = useMemo(() => {
     if (!priceRaw) return '';
     try {
-      return Intl.NumberFormat('en-AU', {
+      // Same "$" format for both countries; a New Zealand campaign names its currency ("NZ$750,000").
+      return labelCurrency(Intl.NumberFormat('en-AU', {
         style: 'currency',
         currency: 'AUD',
         maximumFractionDigits: 0,
-      }).format(Number(priceRaw));
+      }).format(Number(priceRaw)), currencyForCountry(country));
     } catch {
       return '';
     }
-  }, [priceRaw]);
+  }, [priceRaw, country]);
 
   const [mediaDragging, setMediaDragging] = useState(false);
 
@@ -720,7 +734,7 @@ function AddPropertyInner() {
             ...(testCampaign && testCampaignOffered ? { testCampaign: true } : {}),
             ...(promoApplied && !testCampaign ? { promoCode: promo.code } : {}),
             property: {
-              address, formattedAddress, ...addressPayload(addressInfo), bathrooms, bedrooms, carSpaces, description,
+              address, formattedAddress, ...addressPayload(addressInfo, country), ...campaignCountryFields(country), bathrooms, bedrooms, carSpaces, description,
               ...(heroFocalPoint ? { heroFocalPoint } : {}),
               features: Object.keys(features).filter((f) => features[f]),
               location, price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
@@ -769,7 +783,7 @@ function AddPropertyInner() {
             requestId: ownPromoRequestId.current, promoCode: promo.code, acceptTerms: termsAccepted,
             agentId: selectedAgentId || null, pendingPhotos: imageFiles.length,
             property: {
-              address, formattedAddress, ...addressPayload(addressInfo), bathrooms, bedrooms, carSpaces, description, imageUrls: existingUrls,
+              address, formattedAddress, ...addressPayload(addressInfo, country), ...campaignCountryFields(country), bathrooms, bedrooms, carSpaces, description, imageUrls: existingUrls,
               ...(heroFocalPoint ? { heroFocalPoint } : {}),
               features: Object.keys(features).filter((f) => features[f]),
               location, price: priceRaw, squareFootage, title, propertyType: type, listingStatus, showSuburbOnly,
@@ -809,7 +823,8 @@ function AddPropertyInner() {
         location,
         offPlan: false,
         postcode: '',
-        ...addressPayload(addressInfo), // unit, street, suburb, state and postcode (fills postcode) when they validate
+        ...addressPayload(addressInfo, country), // unit, street, suburb, state and postcode (fills postcode) when they validate
+        ...campaignCountryFields(country), // New Zealand only: country 'NZ' + currency 'NZD' (nothing for Australia)
         priceHistory: [],
         price: priceRaw,
         toPrice: null,
@@ -1012,8 +1027,21 @@ function AddPropertyInner() {
                 <h2 className="font-serif text-[28px] sm:text-3xl leading-tight text-stone-900 mb-2">Where is the property?</h2>
                 <p className="text-[15px] text-stone-500 mb-8">Start typing and select from the suggestions, or enter it manually.</p>
 
+                {/* The property's country: Australia unless New Zealand is chosen here (or by a ?country=NZ link). */}
+                <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-xs text-stone-500" role="group" aria-label="Property country" data-testid="property-country">
+                  <span>Property in New Zealand?</span>
+                  <span className="inline-flex rounded-md border border-stone-300 overflow-hidden">
+                    {[['AU', 'Australia'], ['NZ', 'New Zealand']].map(([c, label]) => (
+                      <button key={c} type="button" aria-pressed={country === c} onClick={() => chooseCountry(c)}
+                        className={`px-2.5 py-1 transition-colors ${country === c ? 'bg-stone-900 text-white' : 'bg-white text-stone-600 hover:bg-stone-50'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                </div>
+
                 {/* Google suggestions assist; manual entry, unit numbers and conflict checks: components/AddressField.js */}
-                <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="add-address" />
+                <AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="add-address" country={country} key={country} />
 
                 {/* Show Address Toggle */}
                 {address && (

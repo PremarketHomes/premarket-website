@@ -109,7 +109,8 @@ export async function getPropertyReportData(db, { uid, propertyId }) {
   ]);
 
   // Buyer identity and price opinions are separated for EVERY viewer, the listing agent included (opinionPrivacy.js).
-  const separated = separateOpinions(offers.docs.map((d) => ({ id: d.id, ...d.data() })), { buyers });
+  // Days and weeks in the campaign's own calendar (Brisbane for Australia, as before; Auckland for New Zealand).
+  const separated = separateOpinions(offers.docs.map((d) => ({ id: d.id, ...d.data() })), { buyers, country: property.country });
   return {
     status: 200,
     access,
@@ -133,7 +134,7 @@ async function getRedactedTeamReport(db, { propertyId, property, access }) {
     db.collection('likes').where('propertyId', '==', propertyId).get(),
   ]);
   // Same separated shape, with no buyer identity at all (registrations say only what each buyer wants).
-  const separated = separateOpinions(offers.docs.map((d) => d.data()), { withIdentity: false });
+  const separated = separateOpinions(offers.docs.map((d) => d.data()), { withIdentity: false, country: property.country });
   return {
     status: 200,
     access,

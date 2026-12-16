@@ -17,8 +17,11 @@ import {
 } from '../../utils/kioskPersistence';
 import { PRICE_OPINION_STEP, roundToStep } from '../../utils/priceOpinionStep';
 
-const money = (v) => new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(v || 0);
-const compact = (v) => new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', notation: 'compact', maximumFractionDigits: 1 }).format(v || 0);
+import { labelCurrency } from '../../utils/campaignCountry';
+
+// `currency` 'NZD' (a New Zealand campaign): the same format with the currency named, "NZ$1,250,000".
+const money = (v, currency = 'AUD') => labelCurrency(new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(v || 0), currency);
+const compact = (v, currency = 'AUD') => labelCurrency(new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', notation: 'compact', maximumFractionDigits: 1 }).format(v || 0), currency);
 
 const EMPTY_FORM = { firstName: '', lastName: '', email: '', phone: '' };
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -47,6 +50,7 @@ export default function OpenHomeKiosk({
   brandStyle,
   minPrice,
   maxPrice,
+  currency = 'AUD',        // 'NZD' for a New Zealand campaign (utils/campaignCountry.js)
   step = PRICE_OPINION_STEP,
   demoMode = false,        // preview/demo: the full flow runs but NOTHING is written
   timing = KIOSK_TIMING,
@@ -393,7 +397,7 @@ export default function OpenHomeKiosk({
           <div className="my-[clamp(14px,3vh,36px)] flex min-h-[clamp(70px,12vh,130px)] items-center justify-center" aria-live="off">
             {showPrice ? (
               <p className={`text-[clamp(48px,9vw,120px)] font-extrabold leading-none tabular-nums drop-shadow-xl transition-opacity ${thanks ? 'opacity-70' : ''}`}>
-                {money(ui.value)}
+                {money(ui.value, currency)}
               </p>
             ) : (
               <p className="text-[clamp(22px,3.4vw,44px)] font-semibold text-white/90 drop-shadow">What do you think it’s worth?</p>
@@ -408,14 +412,14 @@ export default function OpenHomeKiosk({
               value={ui.value}
               disabled={modalOpen}
               invite={ui.phase === 'idle' && !ui.moved}
-              valueText={money(ui.value)}
+              valueText={money(ui.value, currency)}
               onGestureStart={() => ctrl.gestureStart()}
               onGestureMove={(v) => ctrl.gestureMove(v)}
               onGestureEnd={(r) => ctrl.gestureEnd(r)}
             />
             <div className="mt-1 flex justify-between text-sm font-medium text-white/80" aria-hidden="true">
-              <span>{compact(minPrice)}</span>
-              <span>{compact(maxPrice)}</span>
+              <span>{compact(minPrice, currency)}</span>
+              <span>{compact(maxPrice, currency)}</span>
             </div>
           </div>
 
@@ -424,7 +428,7 @@ export default function OpenHomeKiosk({
             {confirming ? (
               <div role="group" aria-labelledby="kiosk-confirm-title" className="w-full rounded-3xl bg-white/95 p-4 text-slate-900 shadow-2xl" data-testid="kiosk-confirm">
                 <p id="kiosk-confirm-title" className="text-[clamp(18px,2.4vw,26px)] font-bold leading-tight">
-                  Happy with <span className="tabular-nums">{money(ui.value)}</span>?
+                  Happy with <span className="tabular-nums">{money(ui.value, currency)}</span>?
                 </p>
                 <p className="mt-0.5 text-sm text-slate-600">Your opinion is anonymous and only counts once you approve it.</p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">

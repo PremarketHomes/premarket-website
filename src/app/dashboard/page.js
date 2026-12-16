@@ -995,7 +995,9 @@ function MobileNumberPrompt({ userData, uid, onConfirmed }) {
   };
 
   const saveNewNumber = async () => {
-    const normalized = normalizeE164(value);
+    // New Zealand numbers: with the country code (+64 21 123 4567) for everyone; in New Zealand's local format
+    // (021 123 4567) for an agent whose saved number is already a New Zealand one. Australian numbers exactly as before.
+    const normalized = normalizeE164(value, { country: String(userData?.phone || '').startsWith('+64') ? 'NZ' : undefined });
     if (!normalized) {
       setError('Please enter a valid mobile number.');
       return;
