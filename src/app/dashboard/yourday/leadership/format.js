@@ -66,15 +66,19 @@ export function fmtDay(ymd, withYear = false) {
 /** "Week of 8 Feb" label for a weekStart. */
 export const fmtWeek = (ymd) => `w/c ${fmtDay(ymd)}`;
 
-/** Generated-at stamp in the report's timezone. */
+/**
+ * Generated-at stamp in the report's timezone (the zone's name is shown beside it). Always an explicit zone, so the
+ * server render and the browser agree (timeZoneName can't be combined with dateStyle/timeStyle: Intl throws).
+ */
 export function fmtStamp(iso, timezone) {
   if (!iso) return '–';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '–';
+  const fmt = (timeZone) => new Intl.DateTimeFormat('en-AU', { timeZone, dateStyle: 'medium', timeStyle: 'short' }).format(d);
   try {
-    return new Intl.DateTimeFormat('en-AU', { timeZone: timezone || 'Australia/Sydney', dateStyle: 'medium', timeStyle: 'short', timeZoneName: 'short' }).format(d);
+    return fmt(timezone || 'Australia/Sydney');
   } catch {
-    return new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
+    return fmt('Australia/Sydney');
   }
 }
 

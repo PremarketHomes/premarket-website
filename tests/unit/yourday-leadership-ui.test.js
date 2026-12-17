@@ -20,7 +20,20 @@ const { leadershipFixture } = await import('../../src/app/dashboard/yourday/lead
 const { default: LeadershipIntelligenceView, countryOptions } = await import('../../src/app/dashboard/yourday/leadership/LeadershipIntelligenceView');
 const { default: YourDayLeadershipClient } = await import('../../src/app/dashboard/yourday/leadership/YourDayLeadershipClient');
 const { formatMoney, YOURDAY } = await import('../../src/app/utils/events/yourday');
-const { fmtGap, fmtPct, wholePercents } = await import('../../src/app/dashboard/yourday/leadership/format');
+const { fmtGap, fmtPct, wholePercents, fmtStamp } = await import('../../src/app/dashboard/yourday/leadership/format');
+
+describe('generated-at stamp', () => {
+  // Server and browser must agree (a mismatch is a React hydration error on the leadership demo): always the
+  // report's own zone, never the machine's.
+  it('formats in the report time zone, whatever the machine zone', () => {
+    const iso = '2027-04-08T22:00:00.000Z';
+    expect(fmtStamp(iso, 'Australia/Sydney')).toMatch(/^9 Apr 2027, 8:00\s?am$/);
+    expect(fmtStamp(iso, 'Pacific/Auckland')).toMatch(/^9 Apr 2027, 10:00\s?am$/);
+    expect(fmtStamp(iso)).toMatch(/^9 Apr 2027, 8:00\s?am$/);
+    expect(fmtStamp(iso, 'Not/AZone')).toMatch(/^9 Apr 2027, 8:00\s?am$/);
+    expect(fmtStamp(null)).toBe('–');
+  });
+});
 
 afterEach(() => cleanup());
 beforeEach(() => { mocks.authFetch.mockReset(); mocks.replace.mockReset(); });
