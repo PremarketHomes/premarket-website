@@ -4,11 +4,21 @@ Nothing below is approved for production. Each gate needs its own approval from 
 needed before anything is public. Production keeps every event page and route switched off (404) until Gate 5.
 
 ## Gate 0 — Commercial and Harcourts approvals (outside engineering)
-- [ ] Harcourts approves the partnership, the branding (logo, name usage) and the public wording.
-- [ ] Commercial terms confirmed: 100 places, A$200 value, $0 payable, one per agent (decisions register C1–C6).
+- [ ] Harcourts approves the partnership, the branding (logo, name usage, colours, "Powered by Premarket", emails,
+      QR / sharing assets, kiosk) and the public wording; then set `yourdayBranding.approval` to approved (C14).
+- [ ] Commercial terms confirmed: fully managed service, 100 places, A$199 standard value (A$19,900 total, headline
+      "Approximately A$20,000"), $0 payable, no per-agent limit by default (decisions register C0–C6).
+- [ ] Harcourts' **written permission** to reproduce listing content and photography (including photographers'
+      licences), and an authorised feed / CRM export or firewall allow-listing for the importer (I2). Until then the
+      Harcourts source stays off and every real listing is prepared by hand.
+- [ ] Legal review: the price-basis rules for the buyer opinion range (AU and NZ price-indication rules) and the
+      "opinions are not valuations" wording (C5a), together with the terms (C11).
+- [ ] Separately: decide the platform-wide A$199 pricing migration plan (C1b). Your Day does not depend on it.
 - [ ] Dave Manby decision on HPH participation (C8); eligibility rules (C9); event dates (C10).
-- [ ] Participation terms reviewed and finalised (C11); `termsVersion` bumped from `yourday-2027-draft-1`.
-- [ ] Leadership access list: who gets ALL / AU-only / NZ-only; named-agent reporting yes/no (C13).
+- [ ] Participation terms reviewed and finalised (C11), including the leaderboard disclosure (C13); `termsVersion`
+      bumped from `yourday-2027-draft-2` and added to `namedReportingTermsVersions`.
+- [ ] Leadership access list: who gets ALL / AU-only / NZ-only; "Leading Your Day Agents" on or off per grant (C13).
+- [ ] The authorised Harcourts roster (names, emails, office, country) and who at Premarket imports it.
 
 ## Gate 1 — Security fixes (separate PRs, merged and deployed first)
 - [ ] `fix/emails-endpoint-auth` (647033f): open PR, review, merge, deploy. **Required before any public registration.**
@@ -21,15 +31,29 @@ needed before anything is public. Production keeps every event page and route sw
       restrictions; verify New Zealand Places results (suburb / city / region labelling) on a real NZ address.
 - [ ] Optional: a staging Maps key (restricted to the staging domain) so Places can be demonstrated on staging.
 - [ ] Bunny: a staging upload key if real photo uploads are wanted on staging (production uploads are unaffected).
+- [ ] Importer photo storage in production: the importer copies approved listing photos into Premarket's storage
+      (`BUNNY_STORAGE_*`); confirm the zone / folder and expected volume (estimate: about US$4–5 per 150 GB delivered).
+      `LISTING_IMPORT_AUTHORISED_SOURCES=harcourts` only after the Gate 0 permission; `LISTING_IMPORT_PHOTO_HOSTS` as
+      Harcourts specifies.
+- [ ] Manual photo upload in the submissions console (not built: today a listing without usable photos needs
+      "Request information"). Small follow-up once storage is confirmed.
+- [ ] Email deliverability for the branded activation and password-reset emails (Resend, sender, SPF/DKIM) checked
+      with a test address before Gate 6; Firebase Auth's own reset email is not used for Your Day.
 
 ## Gate 3 — Merge the branch dark (no behaviour change in production)
 - [ ] PR from `feat/yourday-2027`, reviewed. With the flags unset production behaves as today:
-  - `/yourday`, `/dashboard/yourday`, event console and every `/api/events/*` route return 404;
+  - `/yourday` (including `/yourday/sign-in`, `/activate`, `/forgot-password`, `/reset-password`),
+    `/dashboard/yourday`, event console, every `/api/events/*` route (including `submissions`, `qr/prop…`), every
+    `/api/admin/events/*` route (including `submissions`, `email-preview`, `coaching`, `offices`), the roster route
+    and `/api/public/campaign-event-brand` return 404 or nothing;
+  - the standard dashboard sign-out still goes home; Premarket, HPH and office branding are unchanged;
   - the Add Campaign wizard shows no New Zealand option (`NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED` unset);
   - billing for Australian campaigns is byte-identical (record-charge, sweep, invoice run, Xero unchanged for AU);
   - new hourly cron `/api/cron/events-maintenance` returns `skipped: events-disabled`.
 - [ ] Deploy Firestore indexes (`firestore.indexes.json`: allocations, places, eventCampaigns, participants, audit).
-      No rules change is needed (the new collections are server-only under default-deny).
+      No rules change is needed (the new collections, including `eventInvitations`, `eventAuthThrottle`,
+      `eventSubmissions` and `eventSubmissionKeys`, are server-only under default-deny).
+- [ ] Optional: a Firestore TTL policy on `eventAuthThrottle.expiresAt` so old throttle counters delete themselves.
 - [ ] Post-deploy checks: `/yourday` 404; a normal AU campaign still creates a `pending` charge; Charges screen,
       invoice run preview and founder notifications unchanged; Sentry quiet.
 - [ ] Rollback: the previous production deployment (Vercel "Promote") — no data migration to undo.
@@ -39,18 +63,39 @@ needed before anything is public. Production keeps every event page and route sw
 - [ ] Settings: eligibility, approval policy, reservation hours, per-agent limit, price sentiment, notifications (all
       email types stay OFF until Gate 6).
 - [ ] Leadership grants for the agreed Harcourts accounts (leadership-only accounts get no agent access or billing).
+- [ ] Roster: Check, then Import the authorised roster; confirm no duplicate accounts and that existing agents were
+      matched (the result table). Activation links are sent only once Gate 6 allows the activation email.
 - [ ] `EVENTS_ENABLED=1` / `NEXT_PUBLIC_EVENTS_ENABLED=1` in production, with the event still `draft` / `preview`:
       only superAdmins can see the console; agents see nothing until the event is `open`.
 
 ## Gate 5 — Go live (Harcourts approval in writing)
 - [ ] Event `open`; the 100-place pool is created automatically on opening (idempotent, never more than 100).
 - [ ] Ledger check in the console reads "consistent"; places 100; nothing reserved.
-- [ ] Monitor hourly: maintenance results (`expired`, `waitlistPromoted`, `ledgerConsistent`), billing records of
-      sponsored campaigns (`excluded`, `$0 payable`), founder notifications labelled "Sponsored: Your Day".
+- [ ] Monitor hourly: maintenance results (`expired`, `waitlistPromoted`, `importsRetried`, `ledgerConsistent`),
+      billing records of sponsored campaigns (`excluded`, `$0 payable`), founder notifications labelled "Sponsored:
+      Your Day".
+- [ ] Staff the review queue: every campaign is approved by a person (never auto-published). Watch the console's
+      measured median review time against the 1–2 minute target.
 
 ## Gate 6 — Notifications
 - [ ] Review each email in the console preview; switch types on one at a time; every send is once-only and goes
       only to verified recipients who haven't unsubscribed.
+- [ ] Activation invitations (`activationInvitation`) and password resets: send to a test address first; confirm the
+      links open premarket.homes (never a staging or request-supplied host) and expire as stated.
+
+## Evidence (managed model, 2026-12-17)
+- End-to-end (Firestore + Auth emulators, real transactions): 22/22 in the rewritten Your Day suite. CAP: 50 agents ×
+  3 properties = 150 reservations at once → exactly 100 places, 50 waitlisted, no errors; a later wave of 30 all
+  waitlisted; agents held several places (no per-agent limit). ONE PLACE PER PROPERTY (10 simultaneous → 1). OPTIONAL
+  LIMIT (limit 2, 4 simultaneous → exactly 2). SUBMIT (fixture import, nothing inferred, duplicates, failures →
+  manual). PIPELINE (blockers → 409; request info / reply; approve → campaign, excluded A$199/$0 record with event,
+  allocation, campaign, agent, office and country; links; QR PNG; campaign-ready email captured once). IDEMPOTENT
+  approve ×5, NZ, DELETION, DEFENCE IN DEPTH, NZ NOT INVOICED, WAITLIST, EXPIRY, CLOSE, REASSIGNMENT, RULES (retired
+  routes 410), APPLY (registration and approval take no place), COACHING, LEADERSHIP, LEADING YOUR DAY AGENTS,
+  ROSTER → ACTIVATION (no place), PASSWORD RECOVERY, FLAG (new routes 404).
+- Importer: 118 unit tests (SSRF, redirects, limits, parsing, photos). No real-site measurements: Harcourts' firewall
+  refused the two identified requests (HTTP 403), and the site terms require written permission.
+- Seed: the synthetic staging set runs end to end on the emulator, is repeatable, and removes cleanly.
 
 ## Evidence (on the branch, 2026-12-16)
 - Unit: 3,367 pass, 1 skipped; 5 pre-existing failures (leadership-hub ×2, leadership-invites ×3) that also fail on

@@ -36,8 +36,10 @@ describe('Leading Your Day Agents: who may be named', () => {
   const versions = YOURDAY.namedReportingTermsVersions;
 
   it('the current terms include leadership reporting; earlier explicit opt-ins are still honoured', () => {
-    expect(versions).toEqual(['yourday-2027-draft-2']);
+    expect(versions).toEqual(['yourday-2027-draft-2', 'yourday-2027-draft-3']);
+    expect(versions).toContain(YOURDAY.termsVersion);
     expect(namedInReporting({ termsVersion: 'yourday-2027-draft-2' }, versions)).toBe(true);
+    expect(namedInReporting({ termsVersion: 'yourday-2027-draft-3' }, versions)).toBe(true);
     expect(namedInReporting({ termsVersion: 'yourday-2027-draft-1', leadershipNameConsent: true }, versions)).toBe(true);
     // An earlier participant who didn't opt in is never named: their recorded choice is not overridden.
     expect(namedInReporting({ termsVersion: 'yourday-2027-draft-1', leadershipNameConsent: false }, versions)).toBe(false);
@@ -85,7 +87,7 @@ describe('Harcourts roster import (parsing)', () => {
       'First name,Last name,Email,Office,Country,Entitlement,Mobile',
       'Sam,Lee,sam@example.com,Harcourts One,AU,,',
       'Sam,Again,SAM@example.com,Harcourts One,AU,,',
-      ',NoFirst,bad-email,X,US,9,12',
+      ',NoFirst,bad-email,X,US,101,12',
     ].join('\n');
     const { rows } = parseRoster(csv);
     expect(rows[0].errors).toEqual({});
@@ -112,14 +114,18 @@ describe('Harcourts roster import (parsing)', () => {
     expect(rosterCountry('UK')).toBeNull();
   });
 
-  it('a per-agent entitlement (1–5) overrides the event limit; anything else falls back to it', () => {
-    const config = { sponsorship: { perAgentLimit: 1 } };
+  it('no per-agent limit by default; a roster place limit (1–100) or an event limit applies only when an admin sets one', () => {
+    const none = { sponsorship: { perAgentLimit: null } };
+    expect(participantLimit({}, none)).toBeNull();
+    expect(participantLimit(null, none)).toBeNull();
+    expect(participantLimit({ entitlement: 3 }, none)).toBe(3);
+    expect(participantLimit({ entitlement: 100 }, none)).toBe(100);
+    expect(participantLimit({ entitlement: 101 }, none)).toBeNull(); // out of range: ignored, never more
+    const config = { sponsorship: { perAgentLimit: 2 } };
     expect(participantLimit({ entitlement: 3 }, config)).toBe(3);
-    expect(participantLimit({ entitlement: 0 }, config)).toBe(1);
-    expect(participantLimit({ entitlement: 9 }, config)).toBe(1); // out of range: the event limit, never more
-    expect(participantLimit({ entitlement: 5 }, config)).toBe(5);
-    expect(participantLimit({}, config)).toBe(1);
-    expect(participantLimit(null, config)).toBe(1);
+    expect(participantLimit({ entitlement: 0 }, config)).toBe(2);
+    expect(participantLimit({}, config)).toBe(2);
+    expect(participantLimit(null, config)).toBe(2);
   });
 
   it('invited is a participant status, and the activation invitation an event email type', () => {

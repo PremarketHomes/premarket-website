@@ -3,13 +3,20 @@
 import { useState } from 'react';
 import { Play, Pause, Square } from 'lucide-react';
 import { formatMoney, YOURDAY } from '../../../../../utils/events/yourday';
-import { card, label, btn, fmtInt, Pill, Panel, Table, CountryChip, COUNTRY_NAME, useAction, ConfirmAction } from '../../ui';
+import { card, label, btn, fmtInt, Pill, Panel, Table, CountryChip, COUNTRY_NAME, useAction, useLoad, ConfirmAction } from '../../ui';
+import { CLOSED_SUBMISSION_STATUSES } from '../../../../../utils/events/submissions';
 
 const STATUS_COPY = {
-  open: { verb: 'Open', title: 'Open the event?', message: 'Approved agents will be able to reserve sponsored places and create sponsored campaigns, up to the "available now" limit.', variant: 'primary', icon: Play },
-  paused: { verb: 'Pause', title: 'Pause the event?', message: 'No new reservations or sponsored campaigns can be started while paused. Existing reservations and campaigns are not affected.', variant: 'primary', icon: Pause },
-  closed: { verb: 'Close', title: 'Close the event?', message: 'Closing stops all new applications, reservations and sponsored campaigns. Existing sponsored campaigns stay live. You can reopen it later from here.', variant: 'danger', icon: Square },
+  open: { verb: 'Open', title: 'Open the event?', message: 'Approved agents will be able to submit properties. Premarket reviews each one, reserves a sponsored place for it and creates its campaign, up to the "available now" limit.', variant: 'primary', icon: Play },
+  paused: { verb: 'Pause', title: 'Pause the event?', message: 'No new places are reserved and no sponsored campaigns are created while paused. Existing reservations and campaigns are not affected.', variant: 'primary', icon: Pause },
+  closed: { verb: 'Close', title: 'Close the event?', message: 'Closing stops all new applications, property submissions, reservations and sponsored campaigns. Existing sponsored campaigns stay live. You can reopen it later from here.', variant: 'danger', icon: Square },
 };
+
+// Submission tiles on the Overview: the open pipeline in order, then everything closed in one tile.
+const SUBMISSION_TILES = [
+  ['received', 'Received'], ['importing', 'Importing'], ['review', 'In review'], ['needs_info', 'Needs info'],
+  ['reserved', 'Place reserved'], ['waitlisted', 'Waitlisted'], ['ready', 'Campaign ready'], ['closed', 'Closed'],
+];
 
 function transitions(status) {
   if (status === 'open') return ['paused', 'closed'];
@@ -37,6 +44,16 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
   const usedPct = cap > 0 ? Math.min(100, ((counters.redeemed || 0) / cap) * 100) : 0;
   const reservedPct = cap > 0 ? Math.min(100 - usedPct, ((counters.reserved || 0) / cap) * 100) : 0;
   const availPct = cap > 0 ? Math.min(100, ((counters.availableNow || 0) / cap) * 100) : 0;
+  // Submission counts: from the summary (`submissions.byStatus`) when the server includes them, otherwise from the queue.
+  const subs = useLoad(() => (summary.submissions?.byStatus ? Promise.resolve({ counts: summary.submissions.byStatus })
+    : api?.submissions ? api.submissions({}) : Promise.resolve(null)), [api, summary]);
+  const subCounts = subs.data?.counts || null;
+  const tileCount = (k) => (k === 'closed'
+    ? CLOSED_SUBMISSION_STATUSES.filter((s) => s !== 'ready').reduce((t, s) => t + (subCounts?.[s] || 0), 0)
+    : subCounts?.[k] || 0);
+  const appTiles = [['invited', 'Invited (roster)'], ['applied', 'Awaiting decision'], ['approved', 'Approved'], ['declined', 'Declined'],
+    // Agents are no longer waitlisted (properties are); legacy entries still show if there are any.
+    ...(applications.waitlisted > 0 ? [['waitlisted', 'Waitlisted (legacy)']] : [])];
 
   return (
     <div className="space-y-6">
@@ -59,17 +76,20 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
       </section>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <Counter name="Cap" value={counters.cap} hint="Sponsored places in total" />
+        <Counter name="Cap" value={counters.cap} hint="Sponsored places, Australia and New Zealand combined" />
         <Counter name="Redeemed" value={counters.redeemed} hint="Sponsored campaigns created" strong />
-        <Counter name="Reserved" value={counters.reserved} hint="Held, not yet used" />
+        <Counter name="Reserved" value={counters.reserved} hint="Held for properties being prepared" />
         <Counter name="Remaining" value={counters.remaining} hint="Not reserved or redeemed" />
-        <Counter name="Release limit" value={counters.availableNow} hint="How many of the cap can be booked at the moment (a setting)" />
+        <Counter name="Release limit" value={counters.availableNow} hint="How many of the cap can be used at the moment (a setting)" />
       </div>
 
       <section className={`${card} p-5`}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">Places</h3>
-          <p className="text-xs text-slate-500 tabular-nums">{fmtInt(counters.redeemed)} redeemed + {fmtInt(counters.reserved)} reserved of {fmtInt(cap)}</p>
+          <h3 className="text-sm font-semibold text-slate-900">Places <span className="font-normal text-slate-500">(Australia and New Zealand combined)</span></h3>
+          <p className="text-xs text-slate-500 tabular-nums">
+            {fmtInt(counters.redeemed)} redeemed + {fmtInt(counters.reserved)} reserved of {fmtInt(cap)} · {fmtInt(counters.remaining)} remaining
+            {summary.availability && Number.isFinite(summary.availability.openNow) ? ` · ${fmtInt(summary.availability.openNow)} open now` : ''}
+          </p>
         </div>
         <div className="relative mt-3 h-3 rounded-full bg-slate-100 overflow-hidden flex gap-[2px]" role="img" aria-label={`${fmtInt(counters.redeemed)} redeemed, ${fmtInt(counters.reserved)} reserved, ${fmtInt(counters.remaining)} remaining of ${fmtInt(cap)}; ${fmtInt(counters.availableNow)} available now`}>
           {usedPct > 0 && <span className="h-full bg-orange-500" style={{ width: `${usedPct}%` }} />}
@@ -83,6 +103,21 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
           {availPct > 0 && availPct < 100 && <span className="inline-flex items-center gap-1.5"><span className="w-0.5 h-3 bg-slate-500" />Available now limit</span>}
         </p>
       </section>
+
+      <Panel
+        title="Property submissions"
+        description="Every property an agent submits is reviewed by Premarket before it becomes a sponsored campaign. Agents may submit as many properties as they like; the 100 places are the only limit."
+        right={<button type="button" onClick={() => goTo('submissions')} className="text-xs font-medium text-orange-600 hover:text-orange-700">Open the queue</button>}
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="submission-tiles">
+          {SUBMISSION_TILES.map(([k, name]) => (
+            <button key={k} type="button" onClick={() => goTo('submissions')} className="text-left rounded-lg border border-slate-100 hover:border-slate-300 p-3 transition-colors">
+              <p className="text-[11px] text-slate-500">{name}</p>
+              <p className={`mt-1 text-xl font-bold tabular-nums ${(k === 'review' || k === 'needs_info') && tileCount(k) > 0 ? 'text-blue-700' : 'text-slate-900'}`}>{subCounts ? fmtInt(tileCount(k)) : '–'}</p>
+            </button>
+          ))}
+        </div>
+      </Panel>
 
       <div className="grid lg:grid-cols-2 gap-6">
         <Panel title="Sponsorship value" description="Value is always counted in Australian dollars. Sponsored campaigns are excluded from billing.">
@@ -100,9 +135,9 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
           </div>
         </Panel>
 
-        <Panel title="Applications" right={<button type="button" onClick={() => goTo('applications')} className="text-xs font-medium text-orange-600 hover:text-orange-700">Review applications</button>}>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {[['invited', 'Invited (roster)'], ['applied', 'Awaiting decision'], ['approved', 'Approved'], ['waitlisted', 'Waitlisted'], ['declined', 'Declined']].map(([k, name]) => (
+        <Panel title="Agents" description="Approval lets an agent submit properties. It never reserves a place." right={<button type="button" onClick={() => goTo('applications')} className="text-xs font-medium text-orange-600 hover:text-orange-700">Review applications</button>}>
+          <div className={`grid grid-cols-2 gap-3 ${appTiles.length > 4 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
+            {appTiles.map(([k, name]) => (
               <button key={k} type="button" onClick={() => goTo('applications', k)} className="text-left rounded-lg border border-slate-100 hover:border-slate-300 p-3 transition-colors">
                 <p className="text-[11px] text-slate-500">{name}</p>
                 <p className={`mt-1 text-xl font-bold tabular-nums ${k === 'applied' && applications.applied > 0 ? 'text-blue-700' : 'text-slate-900'}`}>{fmtInt(applications[k] ?? 0)}</p>

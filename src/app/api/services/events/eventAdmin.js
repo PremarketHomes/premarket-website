@@ -54,10 +54,28 @@ export async function getAdminOverview(db, eventId) {
   });
   atts.forEach((a) => { const o = offices.get(a.officeKey || 'unknown'); if (o) o.campaigns += 1; });
 
-  const reconcile = await reconcileLedger(db, eventId);
+  const [reconcile, subSnap] = await Promise.all([
+    reconcileLedger(db, eventId),
+    db.collection(COLL.submissions).where('eventId', '==', eventId).select('status', 'country').get(),
+  ]);
+  const submissions = { total: subSnap.size, byStatus: {}, byCountry: {} };
+  subSnap.docs.forEach((d) => {
+    const s = d.data();
+    submissions.byStatus[s.status] = (submissions.byStatus[s.status] || 0) + 1;
+    if (s.country) submissions.byCountry[s.country] = (submissions.byCountry[s.country] || 0) + 1;
+  });
   return {
     event: { ...config, runtimeExists: eventSnap.exists, updatedAt: toIso(eventSnap.data()?.updatedAt) },
-    counters: { cap: config.sponsorship.cap, availableNow: config.sponsorship.availableNow, reserved: places.reserved, redeemed: places.redeemed, remaining: places.remaining, byCountry: places.byCountry },
+    counters: {
+      cap: config.sponsorship.cap, availableNow: config.sponsorship.availableNow, reserved: places.reserved, redeemed: places.redeemed,
+      remaining: places.remaining, unallocated: places.unallocated, byCountry: places.byCountry,
+    },
+    // Same shape as the public view: combined AU + NZ, from the place ledger.
+    availability: {
+      cap: config.sponsorship.cap, reserved: places.reserved, redeemed: places.redeemed,
+      remaining: Math.max(0, config.sponsorship.cap - places.reserved - places.redeemed), openNow: Math.max(0, places.remaining),
+    },
+    submissions,
     ledger: reconcile,
     applications,
     distribution: { byCountry, byOffice: [...offices.values()].sort((a, b) => b.agents - a.agents || a.office.localeCompare(b.office)) },
@@ -91,6 +109,62 @@ export async function listParticipants(db, eventId, { status = null } = {}) {
       allocations: allocCount.get(p.uid) || 0,
       campaigns: campCount.get(p.uid) || 0,
     })).sort((a, b) => (b.appliedAt || '').localeCompare(a.appliedAt || '')),
+  };
+}
+
+/**
+ * The event as one "office" (superAdmin): every Harcourts office taking part, with its agents, submissions, campaigns
+ * and buyer engagement, plus event totals. Read from the event's own records only: no Premarket office membership is
+ * created or implied, and an HPH office's own reporting is unchanged (its campaigns simply also appear here, counted once).
+ */
+export async function listEventOffices(db, eventId, { loadCampaigns = loadEventCampaigns } = {}) {
+  const def = eventDefinition(eventId);
+  const [eventSnap, partSnap, subSnap] = await Promise.all([
+    db.collection(COLL.events).doc(eventId).get(),
+    db.collection(COLL.participants).where('eventId', '==', eventId).get(),
+    db.collection(COLL.submissions).where('eventId', '==', eventId).select('uid', 'status', 'country').get(),
+  ]);
+  const config = effectiveConfig(def, eventSnap.exists ? eventSnap.data() : null);
+  const { campaigns } = await loadCampaigns(db, { eventId, holds: config.opinionHolds });
+  const parts = partSnap.docs.map((d) => d.data()).filter((p) => !['declined', 'removed', 'withdrawn'].includes(p.status));
+  const officeOfUid = new Map(parts.map((p) => [p.uid, p.officeKey || 'unknown']));
+  const rows = new Map();
+  const row = (key, seed) => {
+    if (!rows.has(key)) rows.set(key, { officeKey: key, name: seed?.declaredOffice?.name || 'Unknown office', city: seed?.declaredOffice?.city || null, country: seed?.country || null, agents: 0, activatedAgents: 0, invitedAgents: 0, submissions: 0, openSubmissions: 0, campaigns: 0, views: 0, priceOpinions: 0, registrations: 0 });
+    return rows.get(key);
+  };
+  for (const p of parts) {
+    const o = row(p.officeKey || 'unknown', p);
+    o.agents += 1;
+    if (p.status === 'approved') o.activatedAgents += 1;
+    if (p.status === 'invited') o.invitedAgents += 1;
+  }
+  for (const d of subSnap.docs) {
+    const s = d.data();
+    if (s.status === 'duplicate') continue; // the same property twice is counted once
+    const o = row(officeOfUid.get(s.uid) || 'unknown', null);
+    o.submissions += 1;
+    if (['received', 'importing', 'review', 'needs_info', 'reserved', 'waitlisted'].includes(s.status)) o.openSubmissions += 1;
+  }
+  for (const c of campaigns) {
+    if (!c.counted) continue;
+    const o = row(c.attribution.officeKey || officeOfUid.get(c.attribution.agentUid) || 'unknown', { declaredOffice: c.attribution.declaredOffice, country: c.attribution.country });
+    const f = publicFigures(c.figures);
+    o.campaigns += 1;
+    o.views += f.views || 0;
+    o.priceOpinions += f.priceOpinions || 0;
+    o.registrations += f.registrations || 0;
+  }
+  const offices = [...rows.values()].sort((a, b) => b.campaigns - a.campaigns || b.agents - a.agents || a.name.localeCompare(b.name));
+  const sum = (k) => offices.reduce((t, o) => t + (o[k] || 0), 0);
+  return {
+    offices,
+    totals: {
+      offices: offices.filter((o) => o.officeKey !== 'unknown').length,
+      agents: sum('agents'), activatedAgents: sum('activatedAgents'), invitedAgents: sum('invitedAgents'),
+      submissions: sum('submissions'), openSubmissions: sum('openSubmissions'),
+      campaigns: sum('campaigns'), views: sum('views'), priceOpinions: sum('priceOpinions'), registrations: sum('registrations'),
+    },
   };
 }
 
@@ -206,7 +280,8 @@ export async function updateEventSettings(db, { eventId, patch, actorUid }) {
       const s = { ...(current.sponsorship || {}) };
       const p = patch.sponsorship;
       if (p.availableNow !== undefined) s.availableNow = intOrNull(p.availableNow, 0, def.sponsorship.cap) ?? def.sponsorship.cap;
-      if (p.perAgentLimit !== undefined) s.perAgentLimit = intOrNull(p.perAgentLimit, 1, 5) ?? def.sponsorship.perAgentLimit;
+      // null / '' = no per-agent limit (the default); otherwise 1–100 places held at once per agent.
+      if (p.perAgentLimit !== undefined) s.perAgentLimit = (p.perAgentLimit === null || p.perAgentLimit === '') ? null : (intOrNull(p.perAgentLimit, 1, 100) ?? def.sponsorship.perAgentLimit ?? null);
       if (p.reservationTtlHours !== undefined) s.reservationTtlHours = intOrNull(p.reservationTtlHours, 1, 720) ?? def.sponsorship.reservationTtlHours;
       if (p.requiresApproval !== undefined) s.requiresApproval = p.requiresApproval !== false;
       next.sponsorship = s; changes.sponsorship = p;

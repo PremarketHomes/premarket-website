@@ -28,8 +28,9 @@ export class UnsafeUrlError extends Error {}
 
 /** True if this IP (v4 or v6) is loopback, link-local, private-range,
  * or otherwise not a legitimate public destination for this server to
- * fetch on a user's behalf. */
-function isPrivateOrReservedIp(ip) {
+ * fetch on a user's behalf. Exported (unchanged) so other hardened
+ * fetchers (the listing importer) share the same rules. */
+export function isPrivateOrReservedIp(ip) {
   const type = net.isIP(ip);
   if (type === 4) {
     const parts = ip.split('.').map(Number);
@@ -54,7 +55,8 @@ function isPrivateOrReservedIp(ip) {
   return true; // couldn't classify it — refuse rather than guess safe
 }
 
-async function assertPublicHostname(hostname) {
+/** Resolves `hostname` and throws UnsafeUrlError unless EVERY address is public. Exported (unchanged) for reuse. */
+export async function assertPublicHostname(hostname) {
   let addresses;
   try {
     addresses = await dns.promises.lookup(hostname, { all: true, verbatim: true });

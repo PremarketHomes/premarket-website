@@ -4,7 +4,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { ShieldCheck, ShieldQuestion, Link2, Link2Off } from 'lucide-react';
 import { btn, fmtInt, fmtDateTime, Pill, Panel, Table, CountryChip, Loading, LoadError, useLoad, useAction, ConfirmAction } from '../../ui';
 
-export const PARTICIPANT_STATUSES = ['invited', 'applied', 'approved', 'waitlisted', 'declined', 'withdrawn', 'removed'];
+// Agents are no longer waitlisted (properties are, when no place is free): 'waitlisted' is accepted from a link or
+// legacy data but is not offered as a filter or an action.
+export const PARTICIPANT_STATUSES = ['invited', 'applied', 'approved', 'declined', 'withdrawn', 'removed'];
+const LEGACY_STATUSES = ['waitlisted'];
 const STATUS_ORDER = { applied: 0, waitlisted: 1, invited: 2, approved: 3, declined: 4, removed: 5, withdrawn: 6 };
 
 const VERIFICATION = {
@@ -18,7 +21,7 @@ const VERIFICATION = {
 // is approved by activating themselves (accepting the terms), never by an admin.
 export const ACTIONS_FOR = {
   invited: ['remove'],
-  applied: ['approve', 'waitlist', 'decline'],
+  applied: ['approve', 'decline'],
   waitlisted: ['approve', 'decline'],
   declined: ['approve'],
   approved: ['remove'],
@@ -27,10 +30,9 @@ export const ACTIONS_FOR = {
 };
 
 const ACTION_COPY = {
-  approve: { label: 'Approve', title: 'Approve this agent?', body: 'A sponsored place is reserved for them straight away if one is free (the reservation clock starts now), or they join the waitlist. They see it in their Your Day workspace.', variant: 'primary', done: 'Agent approved.' },
-  waitlist: { label: 'Waitlist', title: 'Move to the waitlist?', body: 'They stay eligible and can be approved later.', variant: 'primary', done: 'Agent waitlisted.' },
-  decline: { label: 'Decline', title: 'Decline this application?', body: 'They will not be able to reserve a sponsored place.', variant: 'danger', done: 'Application declined.' },
-  remove: { label: 'Remove', title: 'Remove this agent from the event?', body: 'Any active reservation they hold is released, and an unused activation link stops working for Your Day. Sponsored campaigns they already created stay live and sponsored. Their Premarket account is not changed.', variant: 'danger', done: 'Agent removed.' },
+  approve: { label: 'Approve', title: 'Approve this agent?', body: 'They become a Your Day participant and can submit properties from their workspace. Approval does not reserve a sponsored place: Premarket reserves one for each property it confirms eligible.', variant: 'primary', done: 'Agent approved.' },
+  decline: { label: 'Decline', title: 'Decline this application?', body: 'They will not be able to submit properties for Your Day.', variant: 'danger', done: 'Application declined.' },
+  remove: { label: 'Remove', title: 'Remove this agent from the event?', body: 'Places held for their properties are released, and an unused activation link stops working for Your Day. Sponsored campaigns already created stay live and sponsored. Their Premarket account is not changed.', variant: 'danger', done: 'Agent removed.' },
 };
 
 function Verification({ method }) {
@@ -39,7 +41,7 @@ function Verification({ method }) {
 }
 
 export default function ApplicationsTab({ api, onChanged, initialStatus = '' }) {
-  const [status, setStatus] = useState(PARTICIPANT_STATUSES.includes(initialStatus) ? initialStatus : '');
+  const [status, setStatus] = useState(PARTICIPANT_STATUSES.includes(initialStatus) || LEGACY_STATUSES.includes(initialStatus) ? initialStatus : '');
   const { data, error, loading, reload } = useLoad(() => api.participants(status), [api, status]);
   const done = useCallback(async () => { await Promise.all([reload(), onChanged?.()]); }, [reload, onChanged]);
   const { pending, run } = useAction(done);
@@ -49,12 +51,12 @@ export default function ApplicationsTab({ api, onChanged, initialStatus = '' }) 
     (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || String(a.appliedAt || '').localeCompare(String(b.appliedAt || ''))
   )), [data]);
 
-  const filters = [['', 'All'], ...PARTICIPANT_STATUSES.map((s) => [s, s.charAt(0).toUpperCase() + s.slice(1)])];
+  const filters = [['', 'All'], ...[...PARTICIPANT_STATUSES, ...(LEGACY_STATUSES.includes(status) ? [status] : [])].map((s) => [s, s.charAt(0).toUpperCase() + s.slice(1)])];
 
   return (
     <Panel
       title="Applications"
-      description="Every decision is recorded in the audit log with your optional note. Verification shows how the agent's Harcourts membership was checked."
+      description="Approving an agent lets them submit properties; it does not reserve a place. Every decision is recorded in the audit log with your optional note. Verification shows how the agent's Harcourts membership was checked."
       right={(
         <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1">
           {filters.map(([value, name]) => (

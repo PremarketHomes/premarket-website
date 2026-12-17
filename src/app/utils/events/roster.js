@@ -93,8 +93,9 @@ export function validateRosterRow(raw) {
   const ent = String(raw?.entitlement ?? '').trim();
   if (ent) {
     const n = Number(ent);
-    if (Number.isInteger(n) && n >= 1 && n <= 5) value.entitlement = n;
-    else errors.entitlement = 'Entitlement must be a whole number from 1 to 5 (or blank).';
+    // Optional cap on sponsored places held at once for this agent (blank = no individual limit, the default).
+    if (Number.isInteger(n) && n >= 1 && n <= 100) value.entitlement = n;
+    else errors.entitlement = 'Place limit must be a whole number from 1 to 100 (or blank for no limit).';
   }
   return { value, errors };
 }

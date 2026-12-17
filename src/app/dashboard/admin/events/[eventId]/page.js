@@ -7,7 +7,7 @@ import { adminFixture } from '../fixture';
  * Superadmin console for one event. The admin layout enforces sign-in and superAdmin for the shell; every read and write
  * is authorised again by /api/admin/events/{id}. Only exists where NEXT_PUBLIC_EVENTS_ENABLED === '1' (staging).
  * `?fixture=1` renders a synthetic data set for design review (reads from the fixture, writes change nothing).
- * `?tab=` opens a tab directly, `&status=` pre-filters Applications.
+ * `?tab=` opens a tab directly, `&status=` pre-filters Applications, `&submission=` opens a property submission's review.
  */
 export const dynamic = 'force-dynamic';
 
@@ -18,5 +18,5 @@ export default async function EventAdminPage({ params, searchParams }) {
   const q = (await searchParams) || {};
   const fixture = q.fixture === '1' ? adminFixture() : null;
   // EventConsole validates both against its own lists.
-  return <EventConsole eventId={eventId} fixture={fixture} initialTab={typeof q.tab === 'string' ? q.tab : 'overview'} initialStatus={typeof q.status === 'string' ? q.status : ''} />;
+  return <EventConsole eventId={eventId} fixture={fixture} initialTab={typeof q.tab === 'string' ? q.tab : 'overview'} initialStatus={typeof q.status === 'string' ? q.status : ''} initialSubmission={typeof q.submission === 'string' ? q.submission : ''} />;
 }

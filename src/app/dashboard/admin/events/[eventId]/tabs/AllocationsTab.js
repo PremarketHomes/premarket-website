@@ -1,36 +1,25 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { btn, input, fmtInt, fmtDateTime, Pill, Panel, Table, Loading, LoadError, useLoad, useAction, ConfirmAction } from '../../ui';
+import { input, btn, fmtDateTime, Pill, Panel, Table, CountryChip, Loading, LoadError, useLoad, useAction, ConfirmAction } from '../../ui';
 
 const EXTEND_OPTIONS = [24, 48, 72];
 
-function AgentSelect({ agents, value, onChange, exclude, id }) {
-  const options = agents.filter((a) => a.uid !== exclude);
-  return (
-    <label className="block" htmlFor={id}>
-      <span className="text-xs font-medium text-slate-600">Approved agent</span>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${input} mt-1`}>
-        <option value="">Choose an agent…</option>
-        {options.map((a) => (
-          <option key={a.uid} value={a.uid}>{a.name} · {a.declaredOffice?.name || a.country} ({fmtInt(a.allocations)} place{a.allocations === 1 ? '' : 's'})</option>
-        ))}
-      </select>
-      {options.length === 0 && <span className="mt-1 block text-xs text-slate-500">There are no approved agents to choose from.</span>}
-    </label>
-  );
-}
-
-export default function AllocationsTab({ api, onChanged }) {
+/**
+ * Sponsored places. Each allocation belongs to ONE property submission: Premarket reserves it when it confirms the
+ * property eligible (Property submissions › Reserve sponsorship, or on approval) and it is redeemed when the campaign is
+ * created. Places are never reserved for an agent as such, so there is no "reserve" or "reassign" here: to move a
+ * property to another agent, use "Assign to another agent" on the submission.
+ */
+export default function AllocationsTab({ api, onChanged, goTo }) {
   const { data, error, loading, reload } = useLoad(() => api.allocations(), [api]);
-  const approved = useLoad(() => api.participants('approved'), [api]);
-  const done = useCallback(async () => { await Promise.all([reload(), approved.reload(), onChanged?.()]); }, [reload, approved, onChanged]);
+  // The submissions give each place its property address (the allocation rows carry the submission id only).
+  const subs = useLoad(() => (api.submissions ? api.submissions({}) : Promise.resolve(null)), [api]);
+  const done = useCallback(async () => { await Promise.all([reload(), subs.reload(), onChanged?.()]); }, [reload, subs, onChanged]);
   const { pending, run } = useAction(done);
-  const [dialog, setDialog] = useState(null); // { kind, allocation? }
-  const [uid, setUid] = useState('');
+  const [dialog, setDialog] = useState(null); // { kind, allocation }
   const [hours, setHours] = useState(24);
-  const agents = useMemo(() => approved.data?.participants || [], [approved.data]);
+  const byId = useMemo(() => Object.fromEntries((subs.data?.submissions || []).map((s) => [s.id, s])), [subs.data]);
   // Live reservations first (soonest to expire at the top), then the rest, newest first.
   const rows = useMemo(() => [...(data?.allocations || [])].sort((x, y) => {
     const lx = x.status === 'reserved' ? 0 : 1;
@@ -39,30 +28,16 @@ export default function AllocationsTab({ api, onChanged }) {
     return lx === 0 ? String(x.expiresAt || '').localeCompare(String(y.expiresAt || '')) : String(y.reservedAt || '').localeCompare(String(x.reservedAt || ''));
   }), [data]);
 
-  const open = (kind, allocation = null) => { setUid(''); setHours(24); setDialog({ kind, allocation }); };
+  const open = (kind, allocation) => { setHours(24); setDialog({ kind, allocation }); };
   const a = dialog?.allocation;
+  const where = (r) => byId[r?.submissionId]?.address || null;
 
   const DIALOGS = {
-    reserve: {
-      title: 'Reserve a place for an agent',
-      message: 'Holds one sponsored place for this agent. It counts against the cap and expires like any other reservation unless they create their campaign.',
-      confirmLabel: 'Reserve place',
-      disabled: !uid,
-      fields: <AgentSelect id="reserve-agent" agents={agents} value={uid} onChange={setUid} />,
-      go: () => run('reserve', () => api.allocate({ action: 'reserve', uid }), 'Place reserved.'),
-    },
     release: {
-      title: 'Release this reservation?',
-      message: a && <>The place held for <span className="font-medium text-slate-900">{a.agentName}</span> goes back to the pool. They can reserve again if they are still approved and under their limit.</>,
+      title: 'Release this place?',
+      message: a && <>The place held for <span className="font-medium text-slate-900">{where(a) || 'this property'}</span> ({a.agentName}) goes back to the pool, or to the next property on the waitlist. The submission stays open for review.</>,
       confirmLabel: 'Release place', variant: 'danger',
-      go: () => run(`release-${a.id}`, () => api.allocate({ action: 'release', allocationId: a.id }), 'Reservation released.'),
-    },
-    reassign: {
-      title: 'Reassign this reservation',
-      message: a && <>Moves the place held for <span className="font-medium text-slate-900">{a.agentName}</span> to another approved agent.</>,
-      confirmLabel: 'Reassign', disabled: !uid,
-      fields: <AgentSelect id="reassign-agent" agents={agents} value={uid} onChange={setUid} exclude={a?.uid} />,
-      go: () => run(`reassign-${a.id}`, () => api.allocate({ action: 'reassign', allocationId: a.id, toUid: uid }), 'Reservation reassigned.'),
+      go: () => run(`release-${a.id}`, () => api.allocate({ action: 'release', allocationId: a.id }), 'Place released.'),
     },
     extend: {
       title: 'Extend this reservation',
@@ -91,8 +66,7 @@ export default function AllocationsTab({ api, onChanged }) {
   return (
     <Panel
       title="Allocations"
-      description="Each allocation is one sponsored place: reserved, then redeemed when the agent creates their campaign. Expired and released places go back to the pool."
-      right={<button type="button" onClick={() => open('reserve')} disabled={!!pending || approved.loading} className={btn.primary}><Plus className="w-4 h-4" aria-hidden="true" />Reserve for agent</button>}
+      description="Each allocation is one sponsored place for one property: reserved when Premarket confirms the property eligible, redeemed when its campaign is created. Expired and released places go back to the pool (Australia and New Zealand combined)."
     >
       {error && !data ? <LoadError message={error} onRetry={reload} /> : !data ? <Loading /> : (
         <div className={loading ? 'opacity-60 transition-opacity' : ''}>
@@ -102,7 +76,17 @@ export default function AllocationsTab({ api, onChanged }) {
             rowKey={(r) => r.id}
             empty="No places have been reserved yet."
             cols={[
-              { key: 'agent', label: 'Agent', className: 'whitespace-nowrap', render: (r) => <div><p className="font-medium text-slate-900">{r.agentName || r.uid}</p><p className="text-[11px] text-slate-400 font-mono">{r.id}</p></div> },
+              {
+                key: 'property', label: 'Property', className: 'min-w-[15rem]', render: (r) => (
+                  <div>
+                    <p className="font-medium text-slate-900">{where(r) || (r.submissionId ? <span className="font-normal text-slate-500">Address not set</span> : <span className="font-normal text-slate-500">No submission</span>)}</p>
+                    {r.submissionId && goTo
+                      ? <button type="button" onClick={() => goTo('submissions', r.submissionId)} className="mt-0.5 text-[11px] font-mono text-blue-700 hover:underline" aria-label={`Open submission ${r.submissionId}`}>{r.submissionId}</button>
+                      : r.submissionId && <p className="text-[11px] font-mono text-slate-400">{r.submissionId}</p>}
+                  </div>
+                ),
+              },
+              { key: 'agent', label: 'Agent', className: 'whitespace-nowrap', render: (r) => <div><p className="text-slate-800">{r.agentName || r.uid}</p>{r.country && <p className="mt-0.5"><CountryChip code={r.country} /></p>}</div> },
               { key: 'status', label: 'Status', render: (r) => <Pill value={r.status} /> },
               { key: 'reservedAt', label: 'Reserved', render: (r) => <span className="text-xs text-slate-600 whitespace-nowrap">{fmtDateTime(r.reservedAt)}</span> },
               { key: 'expiresAt', label: 'Expires', render: (r) => <span className={`text-xs whitespace-nowrap ${r.status === 'reserved' ? 'text-slate-900 font-medium' : 'text-slate-400'}`}>{r.status === 'reserved' || r.status === 'expired' ? fmtDateTime(r.expiresAt) : '–'}</span> },
@@ -112,7 +96,6 @@ export default function AllocationsTab({ api, onChanged }) {
                 key: 'actions', label: 'Actions', render: (r) => (r.status === 'reserved' ? (
                   <div className="flex flex-wrap gap-1.5 max-w-[12rem]">
                     <button type="button" disabled={!!pending} onClick={() => open('extend', r)} className={btn.small}>Extend</button>
-                    <button type="button" disabled={!!pending} onClick={() => open('reassign', r)} className={btn.small}>Reassign</button>
                     <button type="button" disabled={!!pending} onClick={() => open('release', r)} className={btn.smallDanger}>Release</button>
                   </div>
                 ) : <span className="text-xs text-slate-400">No actions</span>),

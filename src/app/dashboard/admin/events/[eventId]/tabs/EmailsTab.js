@@ -8,13 +8,15 @@ import { fmtDateTime, Panel, Table, Pill, Loading, LoadError, Empty, useLoad, us
 const NOTIFICATION_COPY = {
   activationInvitation: ['Activation invitation', 'To each agent prepared from the Harcourts roster, with their personal activation link. While off, copy links from the Roster tab instead.'],
   applicationReceived: ['Application received', 'To the agent, confirming their application.'],
-  applicationApproved: ['Application approved', 'To the agent, when a superadmin approves them.'],
+  applicationApproved: ['Application approved', 'To the agent, when a superadmin approves them: they can now submit properties.'],
   applicationDeclined: ['Application declined', 'To the agent, when their application is declined.'],
-  applicationWaitlisted: ['Application waitlisted', 'To the agent, when they are moved to the waitlist.'],
+  applicationWaitlisted: ['Application waitlisted', 'Not used in the managed model: agents are no longer waitlisted (properties are).'],
   // Keys as the server names them (EVENT_EMAIL_TYPES in api/services/events/eventStore.js).
-  allocationConfirmed: ['Place reserved', 'To the agent, when a sponsored place is held for them (including from the waitlist).'],
-  reservationExpiring: ['Reservation expiring', 'To the agent, shortly before an unused reservation expires.'],
-  campaignActivated: ['Sponsored campaign created', 'To the agent, when their sponsored campaign has been created.'],
+  infoRequested: ['Information requested', 'To the agent, when Premarket needs more information about a property they submitted. They reply from their Your Day workspace.'],
+  allocationConfirmed: ['Place reserved for a property', 'To the agent, when a sponsored place is held for one of their submitted properties (including from the waitlist).'],
+  reservationExpiring: ['Reservation expiring', 'Not used in the managed model: Premarket holds each property’s place, so agents are not asked to act before it expires.'],
+  campaignActivated: ['Campaign ready', 'To the agent, once, when Premarket approves a property: its address, buyer, email and SMS links, QR code download, dashboard link, CRM sharing instructions, coaching and support details.'],
+  campaignReady: ['Campaign ready', 'To the agent, once, when Premarket approves a property: its links, QR code, dashboard link and sharing instructions.'],
   leadershipInvitation: ['Leadership invitation', 'To a Harcourts leader invited to the leadership report.'],
 };
 

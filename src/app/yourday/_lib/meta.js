@@ -1,5 +1,5 @@
 import { YOURDAY } from '../../utils/events/yourday';
-import { sponsorshipView, countriesLabel, headlineText } from './landing';
+import { sponsorshipView, heroOffer, HERO_HEADLINE } from './landing';
 
 /**
  * Never indexed, never followed, never cached by search engines, images included. The pages are a private
@@ -12,9 +12,13 @@ export const YOURDAY_ROBOTS = Object.freeze({
   googleBot: { index: false, follow: false, noimageindex: true },
 });
 
-const view = sponsorshipView(YOURDAY);
-// "Approximately A$20,000 in campaign sponsorship (100 × A$199 = A$19,900). 100 properties. Australia and New Zealand."
-export const YOURDAY_TAGLINE = `${headlineText(view)} in campaign sponsorship${view.headline.approximate ? ` (${view.calculation})` : ''}. ${view.cap} properties. ${countriesLabel(view.countries)}.`;
+const offer = heroOffer(sponsorshipView(YOURDAY));
+// "Your Day. Your Buyers. Your Advantage."
+export const YOURDAY_TAGLINE = HERO_HEADLINE;
+// "100 sponsored property campaigns across Australia and New Zealand. Approximately A$20,000 in campaign sponsorship,
+// fully managed by Premarket. Exactly 100 × A$199 = A$19,900. $0 payable by agents, offices or vendors."
+// The approximate figure never appears without the exact one.
+export const YOURDAY_SUMMARY = `${offer.campaigns}. ${offer.sponsorship}. ${offer.exact}`;
 
 export const OG_IMAGE_PATH = `/${YOURDAY.slug}/og-image`;
 
@@ -25,8 +29,8 @@ export const OG_IMAGE_PATH = `/${YOURDAY.slug}/og-image`;
  */
 export function yourDayMetadata({ title, description, origin } = {}) {
   const fullTitle = title ? `${YOURDAY.name} | ${title}` : `${YOURDAY.name} | ${YOURDAY_TAGLINE}`;
-  const desc = description || `${YOURDAY_TAGLINE} ${YOURDAY.conceptNotice}`;
-  const images = origin ? [{ url: `${origin}${OG_IMAGE_PATH}`, width: 1200, height: 630, alt: `${YOURDAY.name}: ${YOURDAY_TAGLINE}` }] : undefined;
+  const desc = description || `${YOURDAY_SUMMARY} ${YOURDAY.conceptNotice}`;
+  const images = origin ? [{ url: `${origin}${OG_IMAGE_PATH}`, width: 1200, height: 630, alt: `${YOURDAY.name}: ${YOURDAY_TAGLINE} ${YOURDAY_SUMMARY}` }] : undefined;
   return {
     title: { absolute: fullTitle },
     description: desc,

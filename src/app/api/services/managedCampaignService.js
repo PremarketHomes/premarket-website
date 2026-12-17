@@ -189,8 +189,8 @@ const isHttpsImage = (u) => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.te
 // are kept alongside it. Every unit-bearing address is checked so the unit sits immediately before its street number.
 export const ADDRESS_FIELDS = ['address', 'formattedAddress', 'location', 'locationSource', 'unitNumber', 'streetNumber',
   'streetName', 'suburb', 'state', 'postcode', 'addressSource', 'googlePlaceId', 'city'];
-const ADDRESS_SOURCES = new Set(['google', 'google-corrected', 'manual', 'agentbox', 'rex', 'existing', 'existing-edited']);
-const LOCATION_SOURCES = new Set(['google-place', 'geocoded', 'suburb', 'existing', 'none', 'agentbox', 'rex']);
+const ADDRESS_SOURCES = new Set(['google', 'google-corrected', 'manual', 'agentbox', 'rex', 'existing', 'existing-edited', 'listing-import']);
+const LOCATION_SOURCES = new Set(['google-place', 'geocoded', 'suburb', 'existing', 'none', 'agentbox', 'rex', 'listing-import']);
 const cleanAddressText = (v, max) => (typeof v === 'string' ? v.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>{}\\^`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 function validLocation(loc) {
   if (!loc || typeof loc !== 'object') return null;

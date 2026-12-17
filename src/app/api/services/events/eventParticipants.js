@@ -13,9 +13,12 @@ import {
   participantLimit,
 } from './eventStore';
 import { EVENTS } from '../../../utils/events/yourday';
-import { reserveAllocation, allocationView, placeSummary } from './eventLedger';
+import { allocationView, placeSummary } from './eventLedger';
 import { loadEventCampaigns, publicFigures } from './eventMetrics';
 import { namedInReporting } from './eventLeadership';
+import { listAgentSubmissions, campaignLinks, qrImageUrl, agentCoaching } from './eventSubmissions';
+import { publicOrigin } from './eventOrigin';
+import { getOrCreatePropNumbers } from '../shortLinkService';
 
 const isAgentUser = (u) => !!(u?.agent || u?.isAgent || u?.roles?.includes?.('agent'));
 const clean = (v, max) => (typeof v === 'string' ? v.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>{}\\^`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -120,53 +123,8 @@ export async function applyToEvent(db, { eventId, uid, input, nowMs = Date.now()
     auditEntry(db, { eventId, action: 'participant.applied', actorUid: uid, actorRole: 'agent', target: { uid }, detail: { country, status, verification } }, tx);
     return true;
   });
-  if (!created) return { participant: participantView((await partRef.get()).data()), created: false, autoApproved: false };
-
-  let reserved = null;
-  if (status === 'approved') reserved = await tryReserveOrWaitlist(db, { eventId, uid, actorUid: 'auto', actorRole: 'system', nowMs });
-  return { participant: participantView((await partRef.get()).data()), created: true, autoApproved: status === 'approved', allocation: reserved };
-}
-
-/** After approval: reserve a place, or put the agent on the waitlist if none are left. */
-export async function tryReserveOrWaitlist(db, { eventId, uid, actorUid, actorRole, nowMs }) {
-  try {
-    return await reserveAllocation(db, { eventId, uid, actorUid, actorRole, nowMs });
-  } catch (e) {
-    if (e instanceof EventError && e.reason === 'cap-reached') {
-      await setParticipantStatus(db, { eventId, uid, status: 'waitlisted', actorUid: 'system', actorRole: 'system', note: e.reason, nowMs });
-      return null;
-    }
-    // Approved but no place yet (already holds one, event paused, or a momentary burst): the agent reserves from their workspace.
-    if (e instanceof EventError && ['limit-reached', 'event-closed', 'busy'].includes(e.reason)) return null;
-    throw e;
-  }
-}
-
-/**
- * Offers freed places to the waitlist, earliest application first: each waitlisted agent in turn gets a reservation
- * (through the same ledger, so the cap still holds) and becomes 'approved'. Stops at the first "no place left".
- * Run by the hourly maintenance job after expired reservations are released, and by the admin console's "sweep".
- * Returns the uids given a place.
- */
-export async function promoteWaitlist(db, { eventId, nowMs = Date.now(), max = 25 }) {
-  const config = await loadEvent(db, eventId);
-  if (config.status !== 'open') return [];
-  const snap = await db.collection(COLL.participants).where('eventId', '==', eventId).where('status', '==', 'waitlisted').get();
-  const queue = snap.docs.map((d) => d.data()).sort((a, b) => (a.appliedAtMs || 0) - (b.appliedAtMs || 0)).slice(0, max);
-  const promoted = [];
-  for (const p of queue) {
-    try {
-      // Reserves AND approves in one transaction (the participant is never approved without a place).
-      await reserveAllocation(db, { eventId, uid: p.uid, actorUid: 'system', actorRole: 'system', nowMs, fromWaitlist: true });
-    } catch (e) {
-      if (e instanceof EventError && (e.reason === 'cap-reached' || e.reason === 'busy')) break;
-      if (!(e instanceof EventError && e.reason === 'limit-reached')) throw e;
-      // Already holds a place (e.g. given one by an admin): just approve.
-      await setParticipantStatus(db, { eventId, uid: p.uid, status: 'approved', actorUid: 'system', actorRole: 'system', note: 'place-available', nowMs });
-    }
-    promoted.push(p.uid);
-  }
-  return promoted;
+  // Registration never takes a sponsored place: places belong to property submissions (eventSubmissions.js).
+  return { participant: participantView((await partRef.get()).data()), created, autoApproved: created && status === 'approved', allocation: null };
 }
 
 async function setParticipantStatus(db, { eventId, uid, status, actorUid, actorRole, note = null, nowMs = Date.now() }) {
@@ -183,8 +141,11 @@ async function setParticipantStatus(db, { eventId, uid, status, actorUid, actorR
 
 const ACTION_STATUS = { approve: 'approved', decline: 'declined', waitlist: 'waitlisted', remove: 'removed' };
 
-/** Admin decision on an application. Approving also tries to reserve a place (waitlisting when none are left). */
-export async function decideParticipant(db, { eventId, uid, action, note = null, actorUid, nowMs = Date.now(), autoReserve = true }) {
+/**
+ * Admin decision on an application. Approving never reserves a place (places belong to property submissions).
+ * 'waitlist' is kept for records made before the managed-submission model.
+ */
+export async function decideParticipant(db, { eventId, uid, action, note = null, actorUid, nowMs = Date.now() }) {
   eventDefinition(eventId);
   const status = ACTION_STATUS[action];
   if (!status) throw new EventError('Unknown action', 400, 'invalid');
@@ -196,9 +157,7 @@ export async function decideParticipant(db, { eventId, uid, action, note = null,
     if (snap.exists && snap.data().status === 'invited') throw new EventError('This agent hasn’t activated yet. They’re approved when they accept the terms from their activation link.', 409, 'not-activated');
   }
   const change = await setParticipantStatus(db, { eventId, uid, status, actorUid, actorRole: 'superAdmin', note: cleanNote, nowMs });
-  let allocation = null;
-  if (status === 'approved' && autoReserve) allocation = await tryReserveOrWaitlist(db, { eventId, uid, actorUid, actorRole: 'superAdmin', nowMs });
-  return { ...change, allocation };
+  return { ...change, allocation: null };
 }
 
 /** The signed-in agent's own Your Day view (contract: GET /api/events/{id}/me). */
@@ -212,25 +171,38 @@ export async function getMyEventView(db, { eventId, uid, nowMs = Date.now() }) {
   const config = effectiveConfig(def, eventSnap.exists ? eventSnap.data() : null);
   const participant = partSnap.exists ? partSnap.data() : null;
   const allocations = allocSnap.docs.map((d) => allocationView(d.id, d.data())).sort((a, b) => (a.reservedAt || '').localeCompare(b.reservedAt || ''));
-  const { campaigns } = await loadEventCampaigns(db, { eventId, agentUid: uid, holds: config.opinionHolds });
+  const origin = publicOrigin();
+  const approved = participant?.status === 'approved';
+  const [{ campaigns }, submissions, summary] = await Promise.all([
+    loadEventCampaigns(db, { eventId, agentUid: uid, holds: config.opinionHolds }),
+    participant ? listAgentSubmissions(db, { eventId, uid, origin }) : Promise.resolve([]),
+    placeSummary(db, eventId, config, { maxAgeMs: 30000, nowMs }),
+  ]);
+  const visible = campaigns.filter((c) => c.property && c.property.hidden !== true);
+  // Each campaign's own links (email and SMS are attributed separately in its report).
+  let numbers = {};
+  try { numbers = visible.length ? await getOrCreatePropNumbers(db, visible.slice(0, 50).map((c) => c.attribution.propertyId)) : {}; } catch { numbers = {}; }
   const used = allocations.filter((a) => a.status === 'redeemed').length;
   const reservedActive = allocations.filter((a) => a.status === 'reserved').length;
   return {
-    event: publicEventView(config, await placeSummary(db, eventId, config, { maxAgeMs: 30000, nowMs })),
+    event: publicEventView(config, summary),
     eligibility: participant ? { canApply: false, reason: 'already-applied' } : { canApply: config.status === 'open', reason: config.status === 'open' ? null : 'event-not-open' },
     participant: participantView(participant),
     allocations,
     sponsorship: {
-      limit: participantLimit(participant, config),
+      perAgentLimit: participantLimit(participant, config),
+      limit: participantLimit(participant, config), // older clients
       used,
       reservedActive,
       valuePerCampaign: { amount: config.sponsorship.valueAmount, currency: config.sponsorship.valueCurrency },
       payable: { amount: 0, currency: config.sponsorship.valueCurrency },
     },
-    campaigns: campaigns
-      .filter((c) => c.property && c.property.hidden !== true)
-      .map((c) => ({
+    submissions,
+    campaigns: visible.map((c) => {
+      const n = numbers[c.attribution.propertyId] || null;
+      return {
         propertyId: c.attribution.propertyId,
+        submissionId: c.attribution.submissionId || null,
         address: c.property.formattedAddress || c.property.address || c.attribution.addressSnapshot || null,
         country: c.attribution.country,
         currency: c.attribution.currency,
@@ -238,8 +210,15 @@ export async function getMyEventView(db, { eventId, uid, nowMs = Date.now() }) {
         createdAt: toIso(c.property.createdAt) || (c.attribution.enrolledAtMs ? new Date(c.attribution.enrolledAtMs).toISOString() : null),
         thumbnail: Array.isArray(c.property.imageUrls) && c.property.imageUrls[0] ? c.property.imageUrls[0] : null,
         campaignUrl: `/find-property?propertyId=${encodeURIComponent(c.attribution.propertyId)}`,
+        propNumber: n,
+        links: campaignLinks(n, origin),
+        qrUrl: qrImageUrl(eventId, n, origin),
         metrics: publicFigures(c.figures),
-      })),
+      };
+    }),
+    // Coaching join links and resources are for participants only.
+    coaching: approved ? agentCoaching(config, nowMs) : { next: null, upcoming: [], past: [], resources: [] },
+    support: config.support || null,
     synthetic: config.synthetic === true,
   };
 }

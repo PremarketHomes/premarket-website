@@ -80,7 +80,12 @@ export const ROSTER_NEW = [
 export const LEADERBOARD_OFF_UID = 'yd_au_02';
 export const EARLIER_TERMS_UID = 'yd_au_04';
 
-/** The cast. `state`: redeemed (campaign created daysAgo), reserved (place held now), applied, declined, none. */
+/**
+ * The cast. `state`: redeemed (sponsored campaign(s) created from daysAgo; `properties` > 1 for agents with several),
+ * reserved (a reviewed property holding a place, awaiting Premarket's final approval), applied, declined, none.
+ * Agents may have several sponsored properties: there is no per-agent limit.
+ */
+export const MULTI_PROPERTY = { yd_au_01: 3, yd_au_05: 2, yd_nz_01: 2 };
 export function buildCast() {
   const r = prng(2027);
   const cast = [];
@@ -96,6 +101,8 @@ export function buildCast() {
       mobile: country === 'AU' ? `+614${String(10000000 + Math.floor(r() * 89999999))}` : `+642${String(1000000 + Math.floor(r() * 8999999))}`,
       ...extra,
     });
+    const last = cast[cast.length - 1];
+    if (state === 'redeemed' && MULTI_PROPERTY[last.uid]) Object.assign(last, { properties: MULTI_PROPERTY[last.uid], daysAgo: Math.max(last.daysAgo, 21) });
   };
   for (let i = 0; i < 30; i++) add('AU', i, i < 25 ? 'redeemed' : i < 28 ? 'reserved' : i === 28 ? 'applied' : 'declined');
   for (let i = 0; i < 15; i++) add('NZ', i, i < 12 ? 'redeemed' : i < 14 ? 'reserved' : 'applied');
@@ -104,10 +111,10 @@ export function buildCast() {
 
 /** Named demonstration logins (each one shows a different part of the journey). */
 export const DEMO_LOGINS = [
-  { uid: 'yd_demo_admin', tag: 'demo-admin', firstName: 'Premarket', lastName: 'Admin (demo)', role: 'superAdmin', note: 'Premarket event console: /dashboard/admin/events' },
-  { uid: 'yd_demo_au', tag: 'demo-au', firstName: 'Sarah', lastName: 'Demo (AU)', role: 'agent', country: 'AU', area: AU_AREAS[2], state: 'reserved', note: 'AU agent, place reserved: create the sponsored campaign live' },
-  { uid: 'yd_demo_nz', tag: 'demo-nz', firstName: 'Tama', lastName: 'Demo (NZ)', role: 'agent', country: 'NZ', area: NZ_AREAS[0], state: 'reserved', note: 'NZ agent, place reserved: NZ address, NZD, Pacific/Auckland time' },
-  { uid: 'yd_demo_live', tag: 'demo-live', firstName: 'Emma', lastName: 'Demo (results)', role: 'agent', country: 'AU', area: AU_AREAS[0], state: 'redeemed', daysAgo: 12, strong: true, note: 'AU agent with a live sponsored campaign and results' },
+  { uid: 'yd_demo_admin', tag: 'demo-admin', firstName: 'Premarket', lastName: 'Admin (demo)', role: 'superAdmin', note: 'Premarket event console: /dashboard/admin/events → Your Day → Submissions (review, request information, approve)' },
+  { uid: 'yd_demo_au', tag: 'demo-au', firstName: 'Sarah', lastName: 'Demo (AU)', role: 'agent', country: 'AU', area: AU_AREAS[2], state: 'queue', note: 'AU agent: Submit Property, plus one property in each stage (under review, information requested, awaiting approval, campaign ready, prepared by Premarket)' },
+  { uid: 'yd_demo_nz', tag: 'demo-nz', firstName: 'Tama', lastName: 'Demo (NZ)', role: 'agent', country: 'NZ', area: NZ_AREAS[0], state: 'queue', note: 'NZ agent: an imported NZ listing under review and a live NZ campaign (NZD, Pacific/Auckland time)' },
+  { uid: 'yd_demo_live', tag: 'demo-live', firstName: 'Emma', lastName: 'Demo (results)', role: 'agent', country: 'AU', area: AU_AREAS[0], state: 'redeemed', daysAgo: 24, properties: 2, strong: true, note: 'AU agent with two live sponsored campaigns and results' },
   { uid: 'yd_demo_office', tag: 'demo-office', firstName: 'Daniel', lastName: 'Demo (office)', role: 'agent', country: 'AU', area: AU_AREAS[3], state: 'none', officeId: 'stg_office', note: 'Existing office agent, not on the roster: the streamlined registration at /yourday/register (office membership unchanged)' },
   { uid: 'yd_demo_existing', tag: 'demo-existing', firstName: 'Grace', lastName: 'Demo (existing agent)', role: 'agent', country: 'AU', area: AU_AREAS[4], state: 'roster', note: 'Existing Premarket agent on the Harcourts roster: activation link below → sign in with THIS password (never reset) → photo → terms' },
   { uid: 'yd_lead_all', tag: 'lead-all', firstName: 'Leadership', lastName: 'AU + NZ (demo)', role: 'leadership', countries: ['AU', 'NZ'], note: 'Harcourts leadership, both countries: /dashboard/yourday/leadership' },
@@ -229,9 +236,16 @@ async function main() {
 
   if (args.remove) return removeAll({ db, auth });
 
+  // The event services run as ISOLATED STAGING (the target was checked above: a staging project or the local emulator):
+  // the synthetic fixture listings can be imported, sample photos stand in for storage, links use the staging address,
+  // and any email is captured in the staging outbox, never sent. No storage or email credentials are used.
+  process.env.PREMARKET_STAGING = '1';
+  process.env.VERCEL_PROJECT_PRODUCTION_URL = new URL(args.origin).host;
+  for (const k of ['BUNNY_STORAGE_ACCESS_KEY', 'BUNNY_STORAGE_ZONE', 'RESEND_API_KEY', 'LISTING_IMPORT_AUTHORISED_SOURCES']) delete process.env[k];
+
   const { applyToEvent, decideParticipant } = await load('../../src/app/api/services/events/eventParticipants.js');
-  const { reserveAllocation } = await load('../../src/app/api/services/events/eventLedger.js');
-  const { createSponsoredCampaign } = await load('../../src/app/api/services/events/eventCampaignService.js');
+  const subs = await load('../../src/app/api/services/events/eventSubmissions.js');
+  const { updateCoaching } = await load('../../src/app/api/services/events/eventCoaching.js');
   const { updateEventSettings, grantLeadership } = await load('../../src/app/api/services/events/eventAdmin.js');
   const { YOURDAY } = await load('../../src/app/utils/events/yourday.js');
   const { COLL } = await load('../../src/app/api/services/events/eventStore.js');
@@ -255,7 +269,7 @@ async function main() {
     ...(p.officeId ? { officeId: p.officeId } : {}),
   });
 
-  // 1. The event: open, synthetic, price sentiment on, approval required, notifications OFF.
+  // 1. The event: open, synthetic, price sentiment on, approval required (notifications: see the end of step 3b).
   await updateEventSettings(db, { eventId: EVENT_ID, actorUid: 'yd_demo_admin', patch: { status: 'open', pricingIntelligence: true, sponsorship: { requiresApproval: true, availableNow: YOURDAY.sponsorship.cap } } });
   await db.collection(COLL.events).doc(EVENT_ID).set({ synthetic: true }, { merge: true });
 
@@ -271,9 +285,59 @@ async function main() {
     if (d.role === 'leadership') await grantLeadership(db, { eventId: EVENT_ID, email, countries: d.countries, namedAgentReporting: true, actorUid: 'yd_demo_admin' });
   }
 
-  // 3. Agents through the real journey. Redeemed campaigns are dated in the past (enrolment time), so the weekly
-  //    trend has history; the place / allocation / campaign records are still made by the event services.
+  // 2b. Weekly coaching: synthetic sessions on Tuesdays at 10:00 Brisbane time (one past, with a recording, and four
+  //     upcoming). The join and recording links are placeholders on example.com, never a real meeting.
   const nowMs = Date.now();
+  await db.collection(COLL.events).doc(EVENT_ID).set({ coaching: { webinars: [], resources: [] } }, { merge: true });
+  const today = new Date(nowMs);
+  let firstTue = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()); // 00:00 UTC = 10:00 Brisbane
+  while (new Date(firstTue).getUTCDay() !== 2 || firstTue <= nowMs) firstTue += DAY;
+  const SESSIONS = [
+    ['Kick-off: preparing your Your Day campaign', 'How the managed campaign works, what Premarket prepares for you and what to send your database.'],
+    ['Activating your database by email and SMS', 'Using your Email and SMS campaign links and the copy-ready wording, within your own CRM.'],
+    ['Reading buyer price opinions with your vendor', 'What the opinions show (and what they are not: they are not valuations), and how to discuss them.'],
+    ['Registrations: preparing for auction day', 'Following up registered buyers and using the vendor report in the lead-up to auction.'],
+    ['Your Day countdown: the final week', 'Final-week checklist and questions.'],
+  ];
+  for (const [i, [title, description]] of SESSIONS.entries()) {
+    const startsAt = new Date(firstTue + (i - 1) * 7 * DAY).toISOString();
+    await updateCoaching(db, { eventId: EVENT_ID, actorUid: 'yd_demo_admin', nowMs, body: { action: 'upsert', webinar: {
+      title, description: `${description} (Synthetic demonstration session.)`, startsAt, durationMinutes: 45, timeZone: 'Australia/Brisbane',
+      joinUrl: 'https://meet.example.com/yourday-coaching-demo', recordingUrl: i === 0 ? 'https://meet.example.com/yourday-coaching-demo/recording-1' : null,
+      resources: [{ title: 'Email and SMS wording for your database', url: `${args.origin}/yourday#coaching` }],
+    } } });
+  }
+
+  // 3. Agents through the real journey: register → approved → property submitted → reviewed → place reserved →
+  //    campaign created by Premarket. Campaigns are dated in the past (enrolment time) so the weekly trend has history;
+  //    every place / allocation / campaign / billing record is still made by the event services themselves.
+  const syntheticUrl = (p, k) => `https://listings.yourday-demo.invalid/${p.country.toLowerCase()}/yd-demo-${5000 + k}`;
+  /** A property submitted for `p` whose review Premarket has completed (synthetic listing: never imported). Re-runs find it. */
+  const reviewedSubmission = async (p, k, atMs) => {
+    const input = campaignInput(p, k, args.origin);
+    const res = await subs.createSubmission(db, { eventId: EVENT_ID, uid: p.uid, url: syntheticUrl(p, k), submittedBy: { uid: 'yd_demo_admin', role: 'superAdmin' }, nowMs: atMs });
+    const ref = db.collection(COLL.submissions).doc(res.id);
+    const cur = (await ref.get()).data();
+    if (['received', 'importing', 'review', 'needs_info'].includes(cur.status)) {
+      const review = subs.sanitizeReview({
+        address: { formatted: input.formattedAddress, unitNumber: '', streetNumber: input.streetNumber, streetName: input.streetName, suburb: input.suburb, city: input.city || '', state: input.state, postcode: input.postcode },
+        country: p.country, propertyTypeCode: 1, bedrooms: input.bedrooms, bathrooms: input.bathrooms, carSpaces: input.carSpaces,
+        headline: input.title, description: input.description, listingStatus: 'on-market',
+        photos: input.imageUrls.map((url) => ({ url, include: true, kind: 'photo' })),
+        priceBasis: { amount: input.price, source: 'agent-written', note: 'Synthetic demonstration figure', rulesReviewed: true },
+        auction: null, auctionConfirmed: true, contentRightsConfirmed: true, contentRightsNote: 'Synthetic demonstration content (no real listing).',
+      }, cur.review);
+      review.photos = review.photos.map((ph) => ({ ...ph, origin: 'staging-fixture' }));
+      await ref.update({ status: 'review', review: { ...review, editedAtMs: atMs, editedBy: 'yd_demo_admin' }, import: { status: 'skipped', reason: 'synthetic-seed', attempts: 0 }, updatedAtMs: atMs });
+    }
+    return { submissionId: res.id, price: Number(input.price) };
+  };
+  /** An agent pasting a listing link in their workspace, imported by the real importer (fixture listings only). */
+  const agentSubmits = async (p, url, atMs) => {
+    const res = await subs.createSubmission(db, { eventId: EVENT_ID, uid: p.uid, url, submittedBy: { uid: p.uid, role: 'agent' }, confirmAuthorised: true, nowMs: atMs });
+    if (res.created && !res.duplicate) await subs.runImport(db, { eventId: EVENT_ID, submissionId: res.id, nowMs: atMs + 2000 });
+    return res;
+  };
   const people = [...cast, ...DEMO_LOGINS.filter((d) => d.role === 'agent').map((d) => ({ ...d, email: MAIL(d.tag), mobile: d.country === 'NZ' ? '+64211234567' : '+61411222333' }))];
   let n = 0; const created = [];
   for (const p of people) {
@@ -292,17 +356,70 @@ async function main() {
     if (p.uid === EARLIER_TERMS_UID) await partRef.update({ termsVersion: 'yourday-2027-draft-1', leadershipNameConsent: false });
     if (p.state === 'applied') continue;
     const part = (await db.collection(COLL.participants).doc(`${EVENT_ID}_${p.uid}`).get()).data();
-    if (p.state === 'declined') { if (part.status !== 'declined') await decideParticipant(db, { eventId: EVENT_ID, uid: p.uid, action: 'decline', actorUid: 'yd_demo_admin', nowMs: t0, autoReserve: false }); continue; }
-    if (part.status !== 'approved') await decideParticipant(db, { eventId: EVENT_ID, uid: p.uid, action: 'approve', actorUid: 'yd_demo_admin', nowMs: t0 + 3600000, autoReserve: false });
-    const allocs = (await db.collection(COLL.allocations).where('eventId', '==', EVENT_ID).where('uid', '==', p.uid).get()).docs.map((d) => d.data());
-    if (!allocs.some((a) => a.status === 'redeemed' || (a.status === 'reserved' && a.expiresAtMs > (p.state === 'redeemed' ? t0 : nowMs)))) {
-      await reserveAllocation(db, { eventId: EVENT_ID, uid: p.uid, actorUid: 'yd_demo_admin', actorRole: 'superAdmin', nowMs: p.state === 'redeemed' ? t0 + 2 * 3600000 : nowMs });
+    if (p.state === 'declined') { if (part.status !== 'declined') await decideParticipant(db, { eventId: EVENT_ID, uid: p.uid, action: 'decline', actorUid: 'yd_demo_admin', nowMs: t0 }); continue; }
+    // Approval takes no place: places belong to property submissions.
+    if (part.status !== 'approved') await decideParticipant(db, { eventId: EVENT_ID, uid: p.uid, action: 'approve', actorUid: 'yd_demo_admin', nowMs: t0 + 3600000 });
+    if (p.state === 'queue') continue; // the demonstration queue, below
+    if (p.state === 'reserved') {
+      // Reviewed, place held, waiting for Premarket's final approval.
+      const { submissionId } = await reviewedSubmission(p, n, nowMs - 26 * 3600000);
+      await subs.reserveSubmission(db, { eventId: EVENT_ID, submissionId, actorUid: 'yd_demo_admin', nowMs });
+      continue;
     }
     if (p.state !== 'redeemed') continue;
-    const input = campaignInput(p, n, args.origin);
-    const res = await createSponsoredCampaign(db, { eventId: EVENT_ID, ownerUid: p.uid, actorUid: p.uid, requestId: `yourday-demo-${p.uid}`.replace(/_/g, '-'), input, acceptTerms: true, nowMs: t0 + 3 * 3600000 });
-    created.push({ p, propertyId: res.propertyId, enrolledMs: t0 + 3 * 3600000, price: Number(input.price), seed: n * 104729 });
+    const k = p.properties || 1;
+    for (let j = 0; j < k; j += 1) {
+      if (j > 0) n += 1;
+      // Several properties from one agent are spread over the time since they joined.
+      const enrolledMs = t0 + 3 * 3600000 + Math.floor((j * (nowMs - t0)) / (k + 1));
+      const { submissionId, price } = await reviewedSubmission(p, n, enrolledMs - 3 * 3600000);
+      const res = await subs.approveSubmission(db, { eventId: EVENT_ID, submissionId, actorUid: 'yd_demo_admin', nowMs: enrolledMs, origin: args.origin });
+      created.push({ p, propertyId: res.campaign.propertyId, enrolledMs, price, seed: n * 104729 });
+    }
   }
+
+  // 3b. The demonstration queue (Sarah, Tama): one property in each stage, through the real importer and console
+  //     actions. Fixture listings only (synthetic pages; no real website is contacted).
+  const sarah = people.find((x) => x.uid === 'yd_demo_au');
+  const tama = people.find((x) => x.uid === 'yd_demo_nz');
+  const FIX = (cc, id) => `https://listings.yourday-demo.invalid/${cc}/${id}`;
+  const queue = {};
+  // Imported automatically → Under review (Premarket still has to confirm the price basis and content rights).
+  queue.review = await agentSubmits(sarah, FIX('au', 'yd-demo-1001'), nowMs - 5 * 3600000);
+  // Imported → Premarket asked the agent for something → Additional information required.
+  queue.needsInfo = await agentSubmits(sarah, FIX('au', 'yd-demo-1002'), nowMs - 28 * 3600000);
+  if ((await db.collection(COLL.submissions).doc(queue.needsInfo.id).get()).data().status === 'review') {
+    await subs.requestInfo(db, { eventId: EVENT_ID, submissionId: queue.needsInfo.id, actorUid: 'yd_demo_admin', nowMs: nowMs - 20 * 3600000,
+      message: 'Please confirm the auction date, time and venue, and that the vendor and the photographer are happy for the listing photos to be used. (Synthetic demonstration request.)' });
+  }
+  // A site Premarket doesn't import from → prepared by Premarket by hand (import status "manual").
+  queue.manual = await agentSubmits(sarah, 'https://www.example.com/property/sarah-demo-listing', nowMs - 3 * 3600000);
+  // Reviewed and holding a place → awaiting final approval (approve it live to show the campaign-ready email).
+  n += 1;
+  const sarahReserved = await reviewedSubmission(sarah, n, nowMs - 30 * 3600000);
+  await subs.reserveSubmission(db, { eventId: EVENT_ID, submissionId: sarahReserved.submissionId, actorUid: 'yd_demo_admin', nowMs });
+  // Campaign ready (created three days ago).
+  for (const [who, daysAgo] of [[sarah, 3], [tama, 5]]) {
+    n += 1;
+    const enrolledMs = nowMs - daysAgo * DAY;
+    const { submissionId, price } = await reviewedSubmission(who, n, enrolledMs - 4 * 3600000);
+    const res = await subs.approveSubmission(db, { eventId: EVENT_ID, submissionId, actorUid: 'yd_demo_admin', nowMs: enrolledMs, origin: args.origin });
+    created.push({ p: who, propertyId: res.campaign.propertyId, enrolledMs, price, seed: n * 104729 });
+  }
+  // Tama: an imported New Zealand listing under review.
+  queue.nz = await agentSubmits(tama, FIX('nz', 'yd-demo-2001'), nowMs - 7 * 3600000);
+  // Another agent submits a listing that is already in the queue → recorded as a duplicate (they are told nothing more).
+  queue.duplicate = await agentSubmits(people.find((x) => x.uid === 'yd_au_03'), FIX('au', 'yd-demo-1001'), nowMs - 4 * 3600000);
+  // A submission Premarket declined (once: a declined listing may be submitted again, so a re-run doesn't).
+  const declinedBefore = (await db.collection(COLL.submissions).where('eventId', '==', EVENT_ID).where('uid', '==', 'yd_au_06').get()).docs.find((d) => d.data().status === 'rejected');
+  queue.rejected = declinedBefore ? { id: declinedBefore.id } : await agentSubmits(people.find((x) => x.uid === 'yd_au_06'), 'https://www.example.com/property/commercial-lease-demo', nowMs - 50 * 3600000);
+  if ((await db.collection(COLL.submissions).doc(queue.rejected.id).get()).data().status !== 'rejected') {
+    await subs.adminSubmissionAction(db, { eventId: EVENT_ID, submissionId: queue.rejected.id, actorUid: 'yd_demo_admin', nowMs: nowMs - 46 * 3600000, body: { action: 'reject', reason: 'A commercial lease, not a residential auction property (synthetic example).' } });
+  }
+
+  // Event emails for the managed flow, captured in the staging outbox only (never sent): the campaign-ready email,
+  // information requests and place confirmations. Everything else stays off.
+  await db.collection(COLL.events).doc(EVENT_ID).set({ notifications: { campaignActivated: true, infoRequested: true, allocationConfirmed: true } }, { merge: true });
 
   // 4. Campaigns go live (as their agents would), tagged; one is hidden by its agent (shown, but not counted).
   const writer = batchedWriter(db);
@@ -344,7 +461,11 @@ async function main() {
   }
   await db.collection(COLL.events).doc(EVENT_ID).set({ demoSeededAt: FieldValue.serverTimestamp() }, { merge: true });
 
-  console.log(`Seeded: ${created.length} sponsored campaigns, ${views} views, ${opinions} price opinions, ${registrations} registrations; roster: ${roster.summary.newAccounts} new, ${roster.summary.existingAgents} existing, ${roster.summary.alreadyParticipating} already taking part.`);
+  const queueRows = (await db.collection(COLL.submissions).where('eventId', '==', EVENT_ID).get()).docs.map((d) => d.data().status);
+  const byStatus = queueRows.reduce((m, s) => ({ ...m, [s]: (m[s] || 0) + 1 }), {});
+  const multi = Object.entries(created.reduce((m, c) => ({ ...m, [c.p.uid]: (m[c.p.uid] || 0) + 1 }), {})).filter(([, k]) => k > 1);
+  console.log(`Seeded: ${created.length} sponsored campaigns (${multi.length} agents with several), ${views} views, ${opinions} price opinions, ${registrations} registrations; roster: ${roster.summary.newAccounts} new, ${roster.summary.existingAgents} existing, ${roster.summary.alreadyParticipating} already taking part.`);
+  console.log(`Property submissions: ${queueRows.length} ${JSON.stringify(byStatus)}`);
   const text = [
     'Your Day 2027 STAGING demo logins (synthetic accounts, staging only; never production). Keep private.',
     `Project: ${args.project}   Created: ${new Date().toISOString()}`,
@@ -353,6 +474,10 @@ async function main() {
     'Activation links (Harcourts roster import; valid 14 days; each link is personal: treat like a password):',
     ...activation, '',
     `Leaderboard privacy examples: ${LEADERBOARD_OFF_UID} (leaderboard switched off on their account) and ${EARLIER_TERMS_UID} (earlier terms, did not opt in) are counted in totals but never named.`, '',
+    `Property submissions: ${JSON.stringify(byStatus)}. Fixture listing links for a live "Submit Property" demo (synthetic pages, staging only):`,
+    '  https://listings.yourday-demo.invalid/au/yd-demo-1003   https://listings.yourday-demo.invalid/au/yd-demo-1004',
+    '  https://listings.yourday-demo.invalid/nz/yd-demo-2002   https://listings.yourday-demo.invalid/nz/yd-demo-2003',
+    '  (1001, 1002 and 2001 are already in the queue; any other website goes to "prepared by Premarket".)', '',
   ].join('\n');
   if (args.logins) { fs.writeFileSync(args.logins, text, { mode: 0o600 }); console.log(`Logins written to ${args.logins}`); } else console.log(text);
 }
@@ -362,17 +487,30 @@ async function removeAll({ db, auth }) {
   const { PLACES } = await load('../../src/app/api/services/events/eventLedger.js');
   const refs = [];
   const attributed = (await db.collection(COLL.campaigns).where('eventId', '==', EVENT_ID).get()).docs.map((d) => d.data().propertyId || d.id);
+  const { PROP_LINKS, PROPERTY_PROP_LINKS } = await load('../../src/app/api/services/shortLinkService.js');
   for (const id of attributed) {
     refs.push(db.collection('properties').doc(id), db.collection('propertyCharges').doc(id), db.collection('draftProperties').doc(id));
+    // The campaign's prop{n} short link (both directions).
+    const own = await db.collection(PROPERTY_PROP_LINKS).doc(id).get();
+    if (own.exists) { refs.push(own.ref); if (own.data().number) refs.push(db.collection(PROP_LINKS).doc(String(own.data().number))); }
   }
+  // In-app "new campaign" notifications for the demo agents' campaigns.
+  const agentUids = [...buildCast().map((c) => c.uid), ...DEMO_LOGINS.filter((d) => d.role === 'agent').map((d) => d.uid)];
+  for (const uid of agentUids) (await db.collection('notifications').where('property.userId', '==', uid).get()).docs.forEach((d) => refs.push(d.ref));
+  // The staging email outbox (staging-only; captured, never-sent emails): all of it.
+  (await db.collection('stagingEmailOutbox').get()).docs.forEach((d) => refs.push(d.ref));
   for (const c of ['propertyViews', 'offers', 'users']) (await db.collection(c).where('demoSet', '==', DEMO_SET).get()).docs.forEach((d) => refs.push(d.ref));
-  for (const c of [COLL.participants, COLL.allocations, COLL.campaigns, COLL.grants, COLL.audit, PLACES, COLL.counters, COLL.invitations]) {
+  for (const c of [COLL.participants, COLL.allocations, COLL.campaigns, COLL.grants, COLL.audit, PLACES, COLL.counters, COLL.invitations, COLL.submissions, COLL.submissionKeys]) {
     (await db.collection(c).where('eventId', '==', EVENT_ID).get()).docs.forEach((d) => refs.push(d.ref));
   }
   // Recovery throttle counters (staging-only, short-lived, keyed by hashes): all of them.
   (await db.collection(COLL.throttle).get()).docs.forEach((d) => refs.push(d.ref));
-  // Accounts prepared by the roster import have random uids: found through their demoSet tag.
+  // Accounts prepared by the roster import have random uids: found through their demoSet tag, or (when imported by
+  // hand in the staging Roster tab) through the account the import created. Staging holds only synthetic accounts.
   const rosterUids = (await db.collection('users').where('demoSet', '==', DEMO_SET).get()).docs.map((d) => d.id);
+  for (const d of (await db.collection('users').where('createdVia', '==', `event-roster:${EVENT_ID}`).get()).docs) {
+    if (!rosterUids.includes(d.id)) { rosterUids.push(d.id); refs.push(d.ref); }
+  }
   refs.push(db.collection(COLL.events).doc(EVENT_ID));
   const writer = batchedWriter(db);
   refs.forEach((r) => writer.delete(r));

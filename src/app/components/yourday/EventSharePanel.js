@@ -12,10 +12,13 @@ import { buildEventQrSvg, qrFileName } from '../../utils/events/eventQrAsset';
  * message. Always the campaign's prop link (premarket.homes/prop…), never the full link (utils/useShortLinks.js).
  *
  *   tone="light"  on a white card (workspace, campaign report)
+ *
+ * `link` (optional): the campaign's buyer link when the caller already has it (the Your Day workspace gets it from
+ * /me). It is then used as is and nothing is fetched; without it the prop link is looked up from `propertyId`.
  */
-export default function EventSharePanel({ propertyId, address = '', brand = YOURDAY_BRANDING, className = '' }) {
-  const number = useCampaignLink(propertyId);
-  const link = campaignLink(propertyId, number);
+export default function EventSharePanel({ propertyId, address = '', brand = YOURDAY_BRANDING, className = '', link: knownLink = null }) {
+  const number = useCampaignLink(knownLink ? null : propertyId);
+  const link = knownLink || campaignLink(propertyId, number);
   const [status, setStatus] = useState(null); // null | 'link' | 'message' | 'downloaded' | 'blocked'
 
   const svg = useMemo(() => (link ? buildEventQrSvg({ url: link, address, brand }) : null), [link, address, brand]);

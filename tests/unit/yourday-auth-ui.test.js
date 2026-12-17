@@ -80,6 +80,35 @@ describe('Your Day sign-in', () => {
     m.params = new URLSearchParams('returnTo=//evil.example');
     render(h(SignInScreen));
     expect(screen.getByRole('link', { name: /Forgotten your password/ }).getAttribute('href')).toBe('/yourday/forgot-password');
+    expect(screen.getByText('Agent login')).toBeTruthy(); // a hostile value never turns on the leadership wording
+  });
+
+  it('Agent Login (the landing page link): agent wording, with a way to register', () => {
+    m.params = new URL('/yourday/sign-in', 'https://x.example').searchParams;
+    render(h(SignInScreen));
+    expect(screen.getByText('Agent login')).toBeTruthy();
+    expect(screen.getByText(/You’ll go straight to your Your Day dashboard/)).toBeTruthy();
+    expect(screen.getByText(/New to Your Day\?/)).toBeTruthy();
+  });
+
+  it('Leadership Login (the landing page link): the same sign-in, leadership wording, returning to leadership reporting', async () => {
+    m.params = new URL('/yourday/sign-in?returnTo=/dashboard/yourday/leadership', 'https://x.example').searchParams;
+    m.signIn.mockResolvedValue({ user: { uid: 'lead' } });
+    const { rerender } = render(h(SignInScreen));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/Sign in to Your Day 2027/);
+    expect(screen.getByText('Leadership login')).toBeTruthy();
+    expect(screen.getByText(/You’ll go straight to Your Day leadership reporting/)).toBeTruthy();
+    expect(screen.getByText('Leadership access is set up by Premarket.')).toBeTruthy();
+    expect(screen.queryByText(/New to Your Day\?/)).toBeNull();
+    expect(screen.getByRole('link', { name: /Forgotten your password/ }).getAttribute('href')).toBe(`/yourday/forgot-password?returnTo=${encodeURIComponent('/dashboard/yourday/leadership')}`);
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'leader@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/ }));
+    await waitFor(() => expect(m.signIn).toHaveBeenCalled());
+    m.authFetch.mockImplementation(async (url) => (url === ME ? res(200, { participant: null }) : res(200, {})));
+    authState = { ...authState, user: { uid: 'lead' } };
+    rerender(h(SignInScreen));
+    await waitFor(() => expect(m.replace).toHaveBeenCalledWith('/dashboard/yourday/leadership'));
   });
 });
 
@@ -128,7 +157,9 @@ describe('activation', () => {
     render(h(ActivationFlow));
     expect(await screen.findByTestId('yd-set-password')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Ava, your Your Day workspace is ready');
-    expect(document.body.textContent).toContain('A$199 value, $0 to pay');
+    // Prepared workspace, not a reserved place: properties are sent in from the dashboard after activation.
+    expect(document.body.textContent).toContain('A$199 value each, $0 to pay');
+    expect(document.body.textContent).toMatch(/Once you’re in, send us your property links and Premarket builds each\s+sponsored campaign for you/);
     expect(window.location.search).toBe('');
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
     fireEvent.click(screen.getByRole('button', { name: /Save password/ }));
@@ -166,6 +197,10 @@ describe('activation', () => {
     expect(await screen.findByTestId('yd-terms-step')).toBeTruthy();
     expect(screen.getByText(/Leading Your Day Agents/)).toBeTruthy();
     expect(screen.getByText('A$199 value, $0 to pay')).toBeTruthy();
+    // Activation never reserves a place: properties are submitted from the dashboard afterwards.
+    expect(screen.getByText(/Activating doesn’t use a sponsored place/).textContent).toMatch(/submit your property links from your Your Day dashboard/);
+    expect(document.body.textContent).not.toMatch(/reserved for you when you activate|sponsored campaign entitlement/);
+    expect(document.body.textContent).toMatch(/send us your property links and Premarket builds each\s+sponsored campaign for you/);
     fireEvent.click(screen.getByRole('button', { name: /Activate and open my dashboard/ }));
     expect(await screen.findByText(/Please accept the Your Day participation terms/)).toBeTruthy();
     expect(activateBody).toBeNull();

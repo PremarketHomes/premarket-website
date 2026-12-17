@@ -1,27 +1,38 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, Check, ChevronDown, CircleAlert, CircleCheck, Clock, ExternalLink, FlaskConical,
-  Hourglass, House, Info, LoaderCircle, MapPin, Palette, QrCode, Ticket, UserPlus, X,
+  ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, CircleAlert, CircleCheck, CirclePlay, Clock, Copy,
+  ExternalLink, FlaskConical, GraduationCap, Hourglass, House, Info, LifeBuoy, Link2, LoaderCircle, Mail, MapPin,
+  MessageSquareText, Palette, QrCode, Send, Ticket, UserPlus, X,
 } from 'lucide-react';
 import { YOURDAY } from '../../../utils/events/yourday';
 import { YOURDAY_BRANDING } from '../../../utils/events/yourdayBranding';
+import { crmMessages, CRM_TIPS } from '../../../utils/events/crmCopy';
+import { webinarIcs, icsFileName, googleCalendarUrl } from '../../../utils/events/calendar';
+import { copyText } from '../../../utils/useShortLinks';
 import EventSharePanel from '../../../components/yourday/EventSharePanel';
 import { ineligibleCopy } from '../../../yourday/_lib/landing';
+import { ACTIVATE_PATH } from '../../../yourday/_lib/auth';
 import { YourDayHeader, YourDayFooter, btn, themeStyle } from '../../../yourday/_components/YourDayChrome';
+import { inputClass, LABEL, ErrorText, describedBy } from '../../../yourday/_components/ydForm';
 import PropertyThumb from '../../../components/PropertyThumb';
 import {
-  workspaceState, liveReservation, lapsedReservation, STATE_LABEL, STATUS_COPY, currentStep, createCampaignHref, campaignHref,
-  safeCampaignUrl, countryInfo, formatLocalDateTime, formatLocalDate, timeRemaining, eventDatesView, sponsorshipFigures,
-  placesLine, fmtCount, campaignStatus, CAMPAIGN_METRICS, REGISTER_PATH, OVERVIEW_PATH, TERMS_PATH, CONTACT_PATH,
+  workspaceState, STATE_LABEL, STATUS_COPY, STEPS, currentStep, campaignHref, safeCampaignUrl, countryInfo, formatLocalDate,
+  eventDatesView, sponsorshipFigures, placesLine, fmtCount, campaignStatus, CAMPAIGN_METRICS, campaignLinks, campaignPayable,
+  displayLink, submissionView, READINESS_STEPS, SUBMIT_COPY, validateSubmission, validateReply, MAX_NOTE, MAX_REPLY,
+  coachingView, webinarTimes, supportView, REGISTER_PATH, OVERVIEW_PATH, TERMS_PATH, CONTACT_PATH,
 } from './workspace';
 
 /**
  * Harcourts Your Day 2027: the agent's own workspace. Presentational only: `data` is the agent's GET /me payload
- * (docs/yourday/api-contract.md), already scoped by the server to this agent. Shows counts only for the agent's own
- * sponsored campaigns: never buyer details, other agents' data or prices.
+ * (docs/yourday/api-contract.md + docs/yourday/submissions-contract.md), already scoped by the server to this agent.
+ * A fully managed service: the agent submits a link to their existing listing; Premarket's team does the rest. Shows
+ * counts only for the agent's own campaigns: never buyer details, other agents' data or prices.
+ *
+ *   onSubmit({ url, note })          -> Promise<submitOutcome>   (workspace.js)
+ *   onAct(submissionId, action, p)   -> Promise<{ ok, notice }>   action 'reply' (p.message) | 'withdraw'
  */
 
 const CARD = 'rounded-3xl border border-slate-200 bg-white shadow-[0_20px_50px_-34px_rgba(0,31,73,0.4)]';
@@ -29,8 +40,11 @@ const PANEL = `${CARD} p-5 sm:p-9`;
 const EYEBROW = 'text-xs font-semibold uppercase tracking-[0.2em] text-(--yd-blue-ink)';
 // Full width on phones (with a little less padding, so the label stays on one line), natural width from `sm` up.
 const WIDE_PRIMARY = `${btn.primaryOnLight} w-full max-sm:px-4 sm:w-auto`;
-const SMALL_PRIMARY = 'inline-flex items-center justify-center gap-2 rounded-full bg-(--yd-navy) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--yd-ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy)';
-const SMALL_GHOST = 'inline-flex items-center justify-center gap-2 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-(--yd-navy) transition hover:border-(--yd-navy) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy)';
+const SMALL_PRIMARY = 'inline-flex items-center justify-center gap-2 rounded-full bg-(--yd-navy) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--yd-ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy) disabled:cursor-not-allowed disabled:opacity-60';
+const SMALL_GHOST = 'inline-flex items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-(--yd-navy) transition hover:border-(--yd-navy) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy) disabled:cursor-not-allowed disabled:opacity-60';
+const TINY_GHOST = 'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-(--yd-navy) transition hover:border-(--yd-navy) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy)';
+const H3 = 'text-base font-semibold text-slate-900';
+const SUBMIT_URL_ID = 'yd-submit-url';
 
 /* ───────────── shell ───────────── */
 
@@ -96,14 +110,16 @@ const TONE = {
   error: { Icon: CircleAlert, box: 'border-red-200 bg-red-50 text-red-900', role: 'alert' },
 };
 
-function Notice({ notice, onDismiss }) {
+/** A message box. `live={false}` when it sits inside a persistent live region (which does the announcing). */
+function Notice({ notice, onDismiss, live = true, testId = 'workspace-notice', children }) {
   const t = TONE[notice.tone] || TONE.info;
   return (
-    <div role={t.role} className={`flex gap-3 rounded-2xl border p-4 text-sm leading-relaxed ${t.box}`} data-testid="workspace-notice">
+    <div role={live ? t.role : undefined} className={`flex gap-3 rounded-2xl border p-4 text-sm leading-relaxed ${t.box}`} data-testid={testId} data-tone={notice.tone}>
       <t.Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         {notice.title && <p className="font-semibold">{notice.title}</p>}
         {notice.text && <p className={notice.title ? 'mt-0.5' : ''}>{notice.text}</p>}
+        {children}
       </div>
       {onDismiss && (
         <button type="button" onClick={onDismiss} className="-m-1 h-7 w-7 shrink-0 rounded-full p-1 opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-current" aria-label="Dismiss">
@@ -134,22 +150,6 @@ function PanelHeading({ Icon, tone, title, kicker, children }) {
   );
 }
 
-/** "A$200 sponsored · You pay $0". */
-function ValueStrip({ figures }) {
-  return (
-    <dl className="mt-6 grid grid-cols-2 gap-3" data-testid="value-strip">
-      <div className="rounded-2xl bg-slate-50 px-4 py-4 sm:px-5">
-        <dt className="text-sm text-slate-600">Sponsored value</dt>
-        <dd className="mt-1 text-2xl font-semibold tracking-tight text-(--yd-navy) sm:text-3xl">{figures.value}</dd>
-      </div>
-      <div className="rounded-2xl bg-emerald-50 px-4 py-4 sm:px-5">
-        <dt className="text-sm text-emerald-900">You pay</dt>
-        <dd className="mt-1 text-2xl font-semibold tracking-tight text-emerald-800 sm:text-3xl">{figures.payable}</dd>
-      </div>
-    </dl>
-  );
-}
-
 function ParticipantFacts({ participant }) {
   const c = YOURDAY.countries[participant.country];
   const office = participant.declaredOffice;
@@ -166,16 +166,47 @@ function ParticipantFacts({ participant }) {
   );
 }
 
+/** An external link that opens in a new tab and says so. `href` must already be a safe absolute URL. */
+function ExternalA({ href, className, children, testId }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className} data-testid={testId}>
+      {children}
+      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+/** Copies `value`; reports the result to `onResult(message)` for the surrounding live region. */
+function CopyButton({ value, label, copiedMessage, onResult, className = TINY_GHOST, testId }) {
+  const [done, setDone] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    const ok = await copyText(value);
+    onResult?.(ok ? copiedMessage : 'Your browser blocked copying. Select the text and copy it instead.');
+    setDone(ok);
+    clearTimeout(timer.current);
+    if (ok) timer.current = setTimeout(() => setDone(false), 2500);
+  };
+  return (
+    <button type="button" onClick={copy} disabled={!value} className={className} aria-label={label} data-testid={testId}>
+      {done ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+      {done ? 'Copied' : 'Copy'}
+    </button>
+  );
+}
+
 /* ───────────── status panels ───────────── */
 
 function NonePanel({ eligibility }) {
   const canApply = eligibility?.canApply !== false;
   return (
-    <section className={`${PANEL}`} aria-labelledby="yd-ws-panel" data-testid="panel-none">
+    <section className={PANEL} aria-labelledby="yd-ws-panel" data-testid="panel-none">
       <PanelHeading Icon={UserPlus} tone="info" title={<span id="yd-ws-panel">You haven&rsquo;t registered for Your Day yet</span>}>
         <p>
-          Your Day 2027 sponsors one Premarket campaign for each approved Harcourts agent. Register with your Harcourts
-          office details, and once you&rsquo;re approved you can reserve your sponsored campaign here.
+          Your Day 2027 sponsors Premarket campaigns for approved Harcourts agents, prepared for you by our team. Register
+          with your Harcourts office details, and once you&rsquo;re approved you can submit your property links here.
         </p>
       </PanelHeading>
       {!canApply && (
@@ -196,7 +227,7 @@ const MESSAGE_ICON = { applied: Clock, waitlisted: Hourglass, declined: Info, wi
 function MessagePanel({ state, participant }) {
   const copy = STATUS_COPY[state];
   return (
-    <section className={`${PANEL}`} aria-labelledby="yd-ws-panel" data-testid={`panel-${state}`}>
+    <section className={PANEL} aria-labelledby="yd-ws-panel" data-testid={`panel-${state}`}>
       <PanelHeading Icon={MESSAGE_ICON[state] || Info} tone={copy.tone} title={<span id="yd-ws-panel">{copy.title}</span>}>
         <p>{copy.body}</p>
       </PanelHeading>
@@ -224,106 +255,338 @@ function MessagePanel({ state, participant }) {
   );
 }
 
-const EVENT_NOT_OPEN = {
-  preview: 'Reservations open when Your Day opens. You’ll be able to reserve your place here.',
-  paused: 'Reservations are paused at the moment. Please check back soon.',
-  closed: 'Your Day 2027 has closed, so no more places can be reserved.',
+/* ───────────── Submit Property ───────────── */
+
+const SUBMISSIONS_NOT_OPEN = {
+  paused: 'Property submissions are paused at the moment. Please check back soon.',
+  closed: 'Your Day 2027 has closed, so no more properties can be submitted.',
 };
 
-function ReservePanel({ me, now, onReserve, reserving }) {
-  const figures = sponsorshipFigures(me);
-  const lapsed = lapsedReservation(me.allocations, now);
-  const eventStatus = me.event?.status;
-  const notOpen = eventStatus && eventStatus !== 'open' ? (EVENT_NOT_OPEN[eventStatus] || EVENT_NOT_OPEN.paused) : null;
-  const places = placesLine(me.event);
-  const country = me.participant?.country;
-  return (
-    <section className={`${PANEL}`} aria-labelledby="yd-ws-panel" data-testid="panel-approved">
-      <PanelHeading Icon={Ticket} tone="info" kicker="You’re approved" title={<span id="yd-ws-panel">Reserve your sponsored campaign</span>}>
-        <p>
-          Reserve your sponsored campaign place, then create the campaign while the place is held for you. One sponsored
-          campaign per approved agent.
-        </p>
-      </PanelHeading>
-      <ValueStrip figures={figures} />
-      {lapsed && (
-        <p className="mt-5 flex gap-2.5 text-sm leading-relaxed text-slate-600" data-testid="lapsed-note">
-          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-          <span>
-            Your earlier reservation{lapsed.expiresAt ? ` expired on ${formatLocalDateTime(lapsed.expiresAt, country)}` : ' expired'} before a campaign was
-            created. You can reserve again while places remain.
-          </span>
-        </p>
-      )}
-      {notOpen ? (
-        <p className="mt-7 rounded-2xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">{notOpen}</p>
-      ) : (
-        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
-          <button type="button" onClick={onReserve} disabled={reserving || !onReserve} aria-busy={reserving} className={`${WIDE_PRIMARY}`}>
-            {reserving
-              ? <><LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Reserving…</>
-              : <>Reserve my sponsored campaign <ArrowRight className="h-4 w-4" aria-hidden="true" /></>}
-          </button>
-          {places && <p className="text-center text-sm text-slate-600 sm:text-left">{places}</p>}
-        </div>
-      )}
-    </section>
-  );
-}
+function SubmitPropertyPanel({ event, onSubmit }) {
+  const [url, setUrl] = useState('');
+  const [note, setNote] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState(null);
+  const urlRef = useRef(null);
+  const confirmRef = useRef(null);
+  const noteRef = useRef(null);
+  const closed = SUBMISSIONS_NOT_OPEN[event?.status] || null;
 
-function ReservedPanel({ me, now }) {
-  const figures = sponsorshipFigures(me);
-  const country = me.participant?.country;
-  const a = liveReservation(me.allocations, now);
-  const until = formatLocalDateTime(a.expiresAt, country);
-  const left = timeRemaining(a.expiresAt, now);
-  const tz = countryInfo(country).timezone;
+  const focusField = (field) => ({ url: urlRef, confirm: confirmRef, note: noteRef }[field]?.current?.focus());
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy || !onSubmit) return;
+    const found = validateSubmission({ url, note, confirmAuthorised: confirmed });
+    setErrors(found);
+    if (Object.keys(found).length) {
+      setOutcome(null);
+      focusField(['url', 'note', 'confirm'].find((f) => found[f]));
+      return;
+    }
+    setBusy(true);
+    setOutcome(null);
+    try {
+      const o = await onSubmit({ url: url.trim(), note: note.trim() });
+      setOutcome(o);
+      if (o?.clear) {
+        setUrl('');
+        setNote('');
+        setConfirmed(false);
+        setErrors({});
+      } else if (o?.notice?.field) {
+        setErrors({ [o.notice.field]: o.notice.fieldText || o.notice.title });
+        focusField(o.notice.field);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <section className={`${PANEL}`} aria-labelledby="yd-ws-panel" data-testid="panel-reserved">
-      <PanelHeading Icon={CircleCheck} tone="success" title={<span id="yd-ws-panel">Your sponsored place is reserved</span>}>
-        <p>Create your campaign before the reservation expires. If it isn&rsquo;t used by then, the place is released for another agent.</p>
+    <section id="submit-property" className={`${PANEL} scroll-mt-24`} aria-labelledby="yd-submit-heading" data-testid="submit-property">
+      <PanelHeading Icon={Link2} tone="info" kicker="You’re participating" title={<span id="yd-submit-heading">{SUBMIT_COPY.heading}</span>}>
+        <p>{SUBMIT_COPY.intro}</p>
       </PanelHeading>
-      <ValueStrip figures={figures} />
-      <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-slate-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div>
-          <p className="text-sm text-slate-600">Reserved until</p>
-          <p className="mt-0.5 text-base font-semibold text-slate-900 sm:text-lg" data-testid="reservation-expiry">
-            <time dateTime={a.expiresAt} title={`${tz.replace(/_/g, ' ')} time`}>{until}</time>
-          </p>
-        </div>
-        {left && (
-          <p
-            className={`inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-sm font-semibold sm:self-auto ${left.urgent ? 'bg-amber-100 text-amber-900' : 'bg-sky-50 text-(--yd-blue-ink)'}`}
-            data-testid="reservation-remaining"
-          >
-            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            {left.text}
-          </p>
+      {closed ? (
+        <p className="mt-7 rounded-2xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700" data-testid="submissions-closed">{closed}</p>
+      ) : (
+        <form className="mt-7 space-y-5" onSubmit={submit} noValidate aria-busy={busy} data-testid="submit-form">
+          <div>
+            <label htmlFor={SUBMIT_URL_ID} className={LABEL}>{SUBMIT_COPY.urlLabel}</label>
+            <p id={`${SUBMIT_URL_ID}-hint`} className="mt-1 text-sm text-slate-600">{SUBMIT_COPY.urlHint}</p>
+            <input
+              ref={urlRef}
+              id={SUBMIT_URL_ID}
+              name="url"
+              type="url"
+              inputMode="url"
+              autoComplete="url"
+              spellCheck={false}
+              placeholder="https://"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              aria-invalid={errors.url ? true : undefined}
+              aria-describedby={describedBy(SUBMIT_URL_ID, { error: errors.url, hint: true })}
+              required
+              className={`${inputClass(!!errors.url)} mt-2`}
+            />
+            <ErrorText id={`${SUBMIT_URL_ID}-error`}>{errors.url}</ErrorText>
+          </div>
+          <div>
+            <label htmlFor="yd-submit-note" className={LABEL}>{SUBMIT_COPY.noteLabel}</label>
+            <p id="yd-submit-note-hint" className="mt-1 text-sm text-slate-600">{SUBMIT_COPY.noteHint}</p>
+            <textarea
+              ref={noteRef}
+              id="yd-submit-note"
+              name="note"
+              rows={3}
+              maxLength={MAX_NOTE}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              aria-invalid={errors.note ? true : undefined}
+              aria-describedby={describedBy('yd-submit-note', { error: errors.note, hint: true })}
+              className={`${inputClass(!!errors.note)} mt-2 resize-y`}
+            />
+            <ErrorText id="yd-submit-note-error">{errors.note}</ErrorText>
+          </div>
+          <div>
+            <div className={`flex gap-3 rounded-2xl border p-4 ${errors.confirm ? 'border-red-600 bg-red-50/40' : 'border-slate-200 bg-slate-50'}`}>
+              <input
+                ref={confirmRef}
+                id="yd-submit-confirm"
+                name="confirmAuthorised"
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => setConfirmed(e.target.checked)}
+                aria-invalid={errors.confirm ? true : undefined}
+                aria-describedby={errors.confirm ? 'yd-submit-confirm-error' : undefined}
+                required
+                className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-400 accent-(--yd-navy)"
+              />
+              <label htmlFor="yd-submit-confirm" className="text-[15px] leading-relaxed text-slate-800">{SUBMIT_COPY.confirm}</label>
+            </div>
+            <ErrorText id="yd-submit-confirm-error">{errors.confirm}</ErrorText>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+            <button type="submit" disabled={busy || !onSubmit} className={WIDE_PRIMARY}>
+              {busy
+                ? <><LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Submitting…</>
+                : <>{SUBMIT_COPY.button} <ArrowRight className="h-4 w-4" aria-hidden="true" /></>}
+            </button>
+            <p className="text-sm leading-relaxed text-slate-600">No address, description, photos or settings needed. You can submit more than one property.</p>
+          </div>
+        </form>
+      )}
+      <div className="mt-5" role="status" aria-live="polite" data-testid="submit-outcome-region">
+        {outcome?.notice && (
+          <Notice notice={outcome.notice} live={false} testId="submit-outcome">
+            {outcome.notice.action === 'activate' && (
+              <Link href={ACTIVATE_PATH} className={`${btn.textLink} mt-2 inline-block`}>Activate my account</Link>
+            )}
+          </Notice>
         )}
       </div>
-      <div className="mt-7">
-        <Link href={createCampaignHref(a.id, country)} className={`${WIDE_PRIMARY}`} data-testid="create-campaign">
-          Create my sponsored campaign <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </Link>
-        <p className="mt-3 text-sm leading-relaxed text-slate-600">
-          You&rsquo;ll use the usual Add Property steps. The campaign is marked as sponsored, so there&rsquo;s nothing to pay.
-        </p>
-      </div>
     </section>
   );
 }
 
-function RedeemedPanel({ me }) {
-  const has = (me.campaigns || []).length > 0;
+/* ───────────── My properties ───────────── */
+
+const PILL = {
+  success: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  attention: 'bg-amber-50 text-amber-900 ring-amber-600/25',
+  closed: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+  progress: 'bg-sky-50 text-(--yd-blue-ink) ring-sky-600/20',
+};
+
+function Readiness({ step }) {
   return (
-    <section className={`${PANEL}`} aria-labelledby="yd-ws-panel" data-testid="panel-redeemed">
-      <PanelHeading Icon={BadgeCheck} tone="success" title={<span id="yd-ws-panel">Your sponsored campaign is underway</span>}>
-        <p>
-          {has
-            ? 'Your sponsored place has been used for the campaign below. Its results update as buyers view it and share their price opinions.'
-            : 'Your sponsored place has been used. A place stays with its campaign, so it can’t be reserved again if that campaign was removed.'}
-        </p>
-      </PanelHeading>
+    <div className="mt-4">
+      <p className="sr-only">Campaign readiness: step {step} of {READINESS_STEPS.length}, {READINESS_STEPS[step - 1]}</p>
+      <ol className="grid grid-cols-4 gap-1.5" aria-hidden="true" data-testid="submission-readiness" data-step={step}>
+        {READINESS_STEPS.map((label, i) => (
+          <li key={label} className="min-w-0">
+            <span className={`block h-1.5 rounded-full ${i < step ? (step === READINESS_STEPS.length ? 'bg-emerald-500' : 'bg-(--yd-navy)') : 'bg-slate-200'}`} />
+            <span className={`mt-1.5 block truncate text-[11px] leading-tight ${i === step - 1 ? 'font-semibold text-slate-900' : 'text-slate-500'}`}>{label}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function ReplyForm({ id, onAct, onDone }) {
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+  const fieldId = `yd-reply-${id}`;
+  const send = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const problem = validateReply(message);
+    setError(problem);
+    if (problem) { ref.current?.focus(); return; }
+    setBusy(true);
+    try {
+      const o = await onAct(id, 'reply', { message: message.trim() });
+      if (o?.ok) setMessage('');
+      onDone(o);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={send} noValidate className="mt-4" aria-busy={busy} data-testid="reply-form">
+      <label htmlFor={fieldId} className={LABEL}>Your reply</label>
+      <textarea
+        ref={ref}
+        id={fieldId}
+        rows={3}
+        maxLength={MAX_REPLY}
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${fieldId}-error` : undefined}
+        className={`${inputClass(!!error)} mt-2 resize-y`}
+      />
+      <ErrorText id={`${fieldId}-error`}>{error}</ErrorText>
+      <button type="submit" disabled={busy} className={`${SMALL_PRIMARY} mt-3`}>
+        {busy ? <><LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Sending…</> : <><Send className="h-4 w-4" aria-hidden="true" /> Send reply</>}
+      </button>
+    </form>
+  );
+}
+
+function WithdrawControl({ id, label, onAct, onDone }) {
+  const [mode, setMode] = useState('idle'); // idle | confirm | busy
+  const withdrawRef = useRef(null);
+  const keepRef = useRef(null);
+  const questionId = `yd-withdraw-q-${id}`;
+  useEffect(() => { if (mode === 'confirm') keepRef.current?.focus(); }, [mode]);
+  const cancel = () => { setMode('idle'); setTimeout(() => withdrawRef.current?.focus(), 0); };
+  const confirm = async () => {
+    setMode('busy');
+    const o = await onAct(id, 'withdraw', {});
+    setMode('idle');
+    onDone(o);
+  };
+  if (mode === 'idle') {
+    return (
+      <button ref={withdrawRef} type="button" onClick={() => setMode('confirm')} className={`${TINY_GHOST} text-red-800 hover:border-red-700`} aria-label={`Withdraw ${label}`}>
+        Withdraw
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-labelledby={questionId} className="mt-1 w-full rounded-2xl border border-red-200 bg-red-50/60 p-4" data-testid="withdraw-confirm">
+      <p id={questionId} className="text-sm font-semibold text-red-900">Withdraw this property?</p>
+      <p className="mt-0.5 text-sm leading-relaxed text-slate-700">
+        It won&rsquo;t become a Your Day campaign, and any sponsored place held for it is released. You can submit it again later.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={confirm} disabled={mode === 'busy'} className="inline-flex items-center gap-2 rounded-full bg-red-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-60">
+          {mode === 'busy' ? <><LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Withdrawing…</> : 'Yes, withdraw'}
+        </button>
+        <button ref={keepRef} type="button" onClick={cancel} disabled={mode === 'busy'} className={SMALL_GHOST} aria-describedby={questionId}>Keep it</button>
+      </div>
+    </div>
+  );
+}
+
+function SubmissionItem({ sub, country, onAct }) {
+  const v = submissionView(sub, country);
+  const [notice, setNotice] = useState(null);
+  const noticeRef = useRef(null);
+  const done = (o) => {
+    setNotice(o?.notice || null);
+    setTimeout(() => noticeRef.current?.focus(), 0);
+  };
+  const label = v.address || v.host;
+  return (
+    <li className={`${CARD} p-5 sm:p-6 ${v.tone === 'closed' ? 'opacity-90' : ''}`} data-testid="submission-item" data-status={v.status.key}>
+      <article aria-labelledby={`yd-sub-${v.id}`}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h3 id={`yd-sub-${v.id}`} className="flex items-start gap-1.5 text-base font-semibold leading-snug text-(--yd-navy) sm:text-lg">
+              <MapPin className="mt-1 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <span className="min-w-0 break-words">{v.address || 'Address to be confirmed'}</span>
+            </h3>
+            <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-[1.375rem] text-sm text-slate-600">
+              {v.href ? (
+                <ExternalA href={v.href} className="inline-flex min-w-0 items-center gap-1 font-medium text-(--yd-blue-ink) underline decoration-1 underline-offset-4 hover:text-(--yd-navy)" testId="submission-link">
+                  <span className="truncate">{v.host}</span>
+                </ExternalA>
+              ) : (
+                <span className="font-medium">{v.host}</span>
+              )}
+              {v.submitted && <span aria-hidden="true">·</span>}
+              {v.submitted && <span>Submitted {v.submitted}</span>}
+            </p>
+          </div>
+          <span className={`inline-flex shrink-0 items-center self-start rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${PILL[v.tone]}`} data-testid="submission-status">
+            {v.status.label}
+          </span>
+        </div>
+        <p className="mt-3 text-sm leading-relaxed text-slate-700" data-testid="submission-detail">{v.status.detail}</p>
+        {v.step && <Readiness step={v.step} />}
+
+        {v.infoRequest && (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4" data-testid="info-request">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-950">
+              <MessageSquareText className="h-4 w-4" aria-hidden="true" /> Message from the Premarket team
+              {v.infoRequest.at && <span className="font-normal text-amber-900/80">· {v.infoRequest.at}</span>}
+            </p>
+            <p className="mt-1.5 whitespace-pre-line text-[15px] leading-relaxed text-slate-800">{v.infoRequest.message}</p>
+          </div>
+        )}
+        {v.reply && (
+          <div className="mt-3 rounded-2xl bg-slate-50 p-4" data-testid="sent-reply">
+            <p className="text-sm font-semibold text-slate-800">Your reply{v.reply.at ? <span className="font-normal text-slate-600"> · {v.reply.at}</span> : null}</p>
+            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700">{v.reply.message}</p>
+          </div>
+        )}
+        {v.canReply && onAct && <ReplyForm id={v.id} onAct={onAct} onDone={done} />}
+
+        {(v.campaign || (v.canWithdraw && onAct)) && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {v.campaign && (
+              <>
+                <Link href={v.campaign.reportHref} className={SMALL_PRIMARY}>Campaign report <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+                {v.campaign.buyerHref && (v.campaign.buyerHref.startsWith('/')
+                  ? <Link href={v.campaign.buyerHref} target="_blank" rel="noopener" className={SMALL_GHOST}>Buyer page <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></Link>
+                  : <ExternalA href={v.campaign.buyerHref} className={SMALL_GHOST}>Buyer page</ExternalA>)}
+                <a href={`#campaign-${encodeURIComponent(v.campaign.propertyId)}`} className={`${btn.textLink} text-sm`}>Links and CRM wording</a>
+              </>
+            )}
+            {v.canWithdraw && onAct && <WithdrawControl id={v.id} label={label} onAct={onAct} onDone={done} />}
+          </div>
+        )}
+        <div className="mt-3" role="status" aria-live="polite">
+          {notice && (
+            <div ref={noticeRef} tabIndex={-1} className="outline-none">
+              <Notice notice={notice} live={false} testId="submission-notice" onDismiss={() => setNotice(null)} />
+            </div>
+          )}
+        </div>
+      </article>
+    </li>
+  );
+}
+
+function SubmissionsList({ submissions, country, onAct }) {
+  return (
+    <section aria-labelledby="yd-ws-submissions" data-testid="submission-list">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
+        <h2 id="yd-ws-submissions" className="text-xl font-semibold tracking-[-0.015em] text-(--yd-navy)">My properties</h2>
+        <p className="text-sm text-slate-600">{submissions.length === 1 ? '1 property submitted' : `${submissions.length} properties submitted`}</p>
+      </div>
+      <ul className="mt-4 space-y-4">
+        {submissions.map((s) => <SubmissionItem key={s.id} sub={s} country={country} onAct={onAct} />)}
+      </ul>
     </section>
   );
 }
@@ -340,16 +603,104 @@ function CountryChip({ country }) {
   );
 }
 
-function CampaignCard({ c, sharing = true }) {
+const LINK_ROWS = [
+  { key: 'buyer', label: 'Buyer page', copied: 'Buyer page link copied.' },
+  { key: 'email', label: 'Email link', copied: 'Email link copied. Use it in your CRM email.' },
+  { key: 'sms', label: 'SMS link', copied: 'SMS link copied. Use it in your CRM SMS.' },
+];
+
+function CampaignLinks({ links, onResult }) {
+  const rows = LINK_ROWS.filter((r) => links[r.key]);
+  if (!rows.length) return null;
+  return (
+    <dl className="mt-5 divide-y divide-slate-100 rounded-2xl border border-slate-200" data-testid="campaign-links">
+      {rows.map((r) => (
+        <div key={r.key} className="flex items-center gap-3 px-4 py-2.5" data-testid={`campaign-link-${r.key}`}>
+          <dt className="w-24 shrink-0 text-xs font-semibold text-slate-600 sm:text-sm">{r.label}</dt>
+          <dd className="min-w-0 flex-1 truncate text-sm font-medium text-(--yd-blue-ink)" title={links[r.key]}>{displayLink(links[r.key])}</dd>
+          <dd className="shrink-0">
+            <CopyButton value={links[r.key]} label={`Copy ${r.label}`} copiedMessage={r.copied} onResult={onResult} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function CopyBlock({ id, label, value, copyLabel, copiedMessage, onResult, rows = 3 }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="text-sm font-semibold text-slate-800">{label}</label>
+        <CopyButton value={value} label={copyLabel} copiedMessage={copiedMessage} onResult={onResult} />
+      </div>
+      <textarea
+        id={id}
+        readOnly
+        rows={rows}
+        value={value}
+        onFocus={(e) => e.target.select()}
+        className="mt-2 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 focus:border-(--yd-navy) focus:outline-none focus:ring-4 focus:ring-(--yd-blue)/25"
+      />
+    </div>
+  );
+}
+
+/** Copy-ready SMS and email wording for the agent's own CRM. Premarket never sends anything to the agent's database. */
+function CrmGuidance({ c, links, agentName, onResult }) {
+  const base = useId();
+  const m = crmMessages({ address: c.address, links: { email: links.email, sms: links.sms }, agentName });
+  return (
+    <section aria-labelledby={`${base}-h`} data-testid="crm-guidance">
+      <h4 id={`${base}-h`} className="flex items-center gap-2 text-base font-semibold text-(--yd-navy)">
+        <MessageSquareText className="h-4 w-4" aria-hidden="true" /> Share with your buyer database
+      </h4>
+      <p className="mt-2 rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm leading-relaxed text-slate-700" data-testid="crm-consent-note">
+        Premarket never contacts your database. You send these messages yourself, from your own CRM, to contacts who have
+        agreed to hear from you, under your own marketing consent obligations.
+      </p>
+      <div className="mt-4 space-y-4">
+        <CopyBlock id={`${base}-sms`} label="SMS" value={m.sms} copyLabel="Copy SMS wording" copiedMessage="SMS wording copied." onResult={onResult} rows={4} />
+        <CopyBlock id={`${base}-subject`} label="Email subject" value={m.emailSubject} copyLabel="Copy email subject" copiedMessage="Email subject copied." onResult={onResult} rows={1} />
+        <CopyBlock id={`${base}-body`} label="Email" value={m.emailBody} copyLabel="Copy email wording" copiedMessage="Email wording copied." onResult={onResult} rows={9} />
+      </div>
+      <h5 className="mt-5 text-sm font-semibold text-slate-900">Tips</h5>
+      <ul className="mt-2 space-y-1.5" data-testid="crm-tips">
+        {CRM_TIPS.map((tip) => (
+          <li key={tip} className="flex items-start gap-2 text-sm leading-relaxed text-slate-700">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> {tip}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Disclosure({ label, Icon, open, onToggle, controls, testId }) {
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={controls} className={SMALL_GHOST} data-testid={testId}>
+      <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+      <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+    </button>
+  );
+}
+
+function CampaignCard({ c, agentName, sharing = true }) {
   const st = campaignStatus(c.status);
   const created = formatLocalDate(c.createdAt, c.country);
-  const publicUrl = c.status === 'live' ? safeCampaignUrl(c.campaignUrl) : null;
+  const links = campaignLinks(c);
+  const live = c.status === 'live';
+  const buyerPath = !links.buyer && live ? safeCampaignUrl(c.campaignUrl) : null;
   const m = c.metrics || {};
-  const [shareOpen, setShareOpen] = useState(false);
-  const shareId = useId();
-  const canShare = sharing && !!c.propertyId && (c.status === 'live' || c.status === 'hidden');
+  const [panel, setPanel] = useState(null); // null | 'qr' | 'crm'
+  const [copied, setCopied] = useState('');
+  const qrId = useId();
+  const crmId = useId();
+  const canQr = live && !!c.propertyId && (sharing || !!links.buyer);
+  const canCrm = live && !!(links.email || links.sms);
+  const toggle = (p) => setPanel((cur) => (cur === p ? null : p));
   return (
-    <li className={`${CARD} overflow-hidden`} data-testid="campaign-card">
+    <li id={c.propertyId ? `campaign-${encodeURIComponent(c.propertyId)}` : undefined} className={`${CARD} scroll-mt-24 overflow-hidden`} data-testid="campaign-card">
       <article className="flex flex-col sm:flex-row" aria-label={c.address || 'Sponsored campaign'}>
         <div className="relative aspect-[16/9] w-full shrink-0 bg-slate-100 sm:aspect-auto sm:w-56 lg:w-60">
           {c.thumbnail ? (
@@ -362,8 +713,8 @@ function CampaignCard({ c, sharing = true }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${st.className}`} title={st.hint}>{st.label}</span>
             <CountryChip country={c.country} />
-            <span className="inline-flex items-center gap-1 rounded-full bg-(--yd-navy) px-2.5 py-0.5 text-xs font-semibold text-white">
-              <Ticket className="h-3 w-3" aria-hidden="true" /> Sponsored · $0 payable
+            <span className="inline-flex items-center gap-1 rounded-full bg-(--yd-navy) px-2.5 py-0.5 text-xs font-semibold text-white" data-testid="campaign-payable">
+              <Ticket className="h-3 w-3" aria-hidden="true" /> Sponsored · {campaignPayable(c)} payable
             </span>
           </div>
           <h3 className="mt-3 flex items-start gap-1.5 text-lg font-semibold leading-snug text-(--yd-navy)">
@@ -371,73 +722,238 @@ function CampaignCard({ c, sharing = true }) {
             <span className="min-w-0 break-words">{c.address || 'Address not available'}</span>
           </h3>
           {created && <p className="mt-1 pl-[1.375rem] text-sm text-slate-600">Created {created}</p>}
-          {c.status === 'hidden' && (
-            <p className="mt-3 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900" data-testid="campaign-private-hint">
-              {st.hint}.
-            </p>
-          )}
           <dl className="mt-5 grid grid-cols-3 divide-x divide-slate-200 rounded-2xl bg-slate-50 py-3.5" data-testid="campaign-metrics">
             {CAMPAIGN_METRICS.map(({ key, label }) => (
               // Label first in the DOM (dt before dd), figure shown on top; justify-end keeps every figure on one line
               // when a label wraps on narrow screens.
-              <div key={key} className="flex flex-col-reverse justify-end px-3 text-center sm:px-4">
+              <div key={key} className="flex flex-col-reverse justify-end px-2 text-center sm:px-4">
                 <dt className="mt-0.5 text-[11px] leading-tight text-slate-600 sm:text-xs">{label}</dt>
                 <dd className="text-xl font-semibold tabular-nums tracking-tight text-(--yd-navy) sm:text-2xl">{fmtCount(m[key])}</dd>
               </div>
             ))}
           </dl>
+          {live && <CampaignLinks links={links} onResult={setCopied} />}
           <div className="mt-5 flex flex-wrap gap-2.5">
             {c.propertyId && (
               <Link href={campaignHref(c.propertyId)} className={SMALL_PRIMARY}>
-                Open campaign <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                Campaign report <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             )}
-            {publicUrl && (
-              <Link href={publicUrl} target="_blank" rel="noopener" className={SMALL_GHOST}>
-                Buyer page <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+            {live && links.buyer && <ExternalA href={links.buyer} className={SMALL_GHOST}>Open buyer page</ExternalA>}
+            {buyerPath && (
+              <Link href={buyerPath} target="_blank" rel="noopener" className={SMALL_GHOST}>
+                Open buyer page <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
               </Link>
             )}
-            {canShare && (
-              <button
-                type="button"
-                onClick={() => setShareOpen((o) => !o)}
-                aria-expanded={shareOpen}
-                aria-controls={shareId}
-                className={SMALL_GHOST}
-                data-testid="share-toggle"
-              >
-                <QrCode className="h-4 w-4" aria-hidden="true" /> QR code and link
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${shareOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-              </button>
-            )}
+            {canQr && <Disclosure label="QR code" Icon={QrCode} open={panel === 'qr'} onToggle={() => toggle('qr')} controls={qrId} testId="share-toggle" />}
+            {canCrm && <Disclosure label="SMS and email wording" Icon={Mail} open={panel === 'crm'} onToggle={() => toggle('crm')} controls={crmId} testId="crm-toggle" />}
           </div>
+          {!live && <p className="mt-3 text-sm text-slate-600">{st.hint}{st.hint ? '. ' : ''}Sharing links appear while the campaign is live.</p>}
+          <p className="mt-2 min-h-[1.25rem] text-xs text-slate-600" role="status" aria-live="polite" data-testid="copy-status">{copied}</p>
         </div>
       </article>
-      {canShare && shareOpen && (
-        <div id={shareId} className="border-t border-slate-100 bg-slate-50/60 p-5 sm:p-6">
-          <EventSharePanel propertyId={c.propertyId} address={c.address || ''} />
+      {canQr && panel === 'qr' && (
+        <div id={qrId} className="border-t border-slate-100 bg-slate-50/60 p-5 sm:p-6">
+          <EventSharePanel propertyId={c.propertyId} address={c.address || ''} link={links.buyer} />
+        </div>
+      )}
+      {canCrm && panel === 'crm' && (
+        <div id={crmId} className="border-t border-slate-100 bg-white p-5 sm:p-6">
+          <CrmGuidance c={c} links={links} agentName={agentName} onResult={setCopied} />
         </div>
       )}
     </li>
   );
 }
 
-function CampaignList({ campaigns, sharing = true }) {
+function CampaignList({ campaigns, agentName, sharing = true }) {
   return (
     <section aria-labelledby="yd-ws-campaigns" data-testid="campaign-list">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
         <h2 id="yd-ws-campaigns" className="text-xl font-semibold tracking-[-0.015em] text-(--yd-navy)">
-          {campaigns.length === 1 ? 'Your sponsored campaign' : 'Your sponsored campaigns'}
+          {campaigns.length === 1 ? 'Your active campaign' : 'Your active campaigns'}
         </h2>
         <p className="text-sm text-slate-600">Results so far</p>
       </div>
       <ul className="mt-4 space-y-4">
-        {campaigns.map((c) => <CampaignCard key={c.propertyId || c.address} c={c} sharing={sharing} />)}
+        {campaigns.map((c) => <CampaignCard key={c.propertyId || c.address} c={c} agentName={agentName} sharing={sharing} />)}
       </ul>
       <p className="mt-3 px-1 text-xs leading-relaxed text-slate-600">
-        Counts only, as of when this page was opened. Views leave out suspected link scanners; price opinions and registered
-        buyers count genuine buyer responses.
+        Counts only, as of when this page was opened. Views leave out suspected link scanners. Price opinions count genuine
+        buyer responses; registered buyers are counted separately.
       </p>
+    </section>
+  );
+}
+
+/* ───────────── coaching ───────────── */
+
+/** The viewer's own time zone, read after mounting (the server can't know it); `override` for tests and demos. */
+function useViewerTimeZone(override) {
+  const [tz, setTz] = useState(override || null);
+  useEffect(() => {
+    if (override) { setTz(override); return; }
+    try { setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || null); } catch { /* keep the fallback */ }
+  }, [override]);
+  return tz;
+}
+
+function WebinarWhen({ webinar, viewerTimeZone, compact = false }) {
+  const t = webinarTimes(webinar, { viewerTimeZone: viewerTimeZone || webinar.timeZone });
+  if (!t) return null;
+  const minutes = Math.round((Date.parse(webinar.endsAt) - Date.parse(webinar.startsAt)) / 60000);
+  return (
+    <div className={compact ? 'mt-1' : 'mt-4'}>
+      <p className={compact ? 'text-sm font-medium text-slate-800' : 'flex items-start gap-2 text-base font-semibold'} data-testid="webinar-local-time">
+        {!compact && <CalendarDays className="mt-0.5 h-5 w-5 shrink-0 opacity-80" aria-hidden="true" />}
+        <span>
+          <time dateTime={webinar.startsAt}>{t.local.text}</time>
+          {Number.isFinite(minutes) && minutes > 0 && minutes < 600 && <span className="font-normal opacity-80"> · {minutes} min</span>}
+        </span>
+      </p>
+      {t.others.length > 0 && (
+        <ul className={`${compact ? 'mt-0.5 text-xs text-slate-600' : 'mt-1.5 pl-7 text-sm opacity-85'} flex flex-wrap gap-x-3 gap-y-0.5`} data-testid="webinar-other-times" aria-label="In other time zones">
+          {t.others.map((o) => <li key={o.label}><span className="font-semibold">{o.label}</span> {o.text}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Add to calendar: a .ics file made in the browser, and a Google Calendar link. */
+function AddToCalendar({ webinar, onResult, tone = 'light' }) {
+  const google = googleCalendarUrl(webinar);
+  const download = () => {
+    const ics = webinarIcs(webinar, { nowMs: Date.now() });
+    if (!ics) return;
+    const a = document.createElement('a');
+    let objectUrl = null;
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      objectUrl = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+      a.href = objectUrl;
+    } else {
+      a.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`;
+    }
+    a.download = icsFileName(webinar);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    onResult?.('Calendar file downloaded. Open it to add the session to your calendar.');
+  };
+  const cls = tone === 'dark'
+    ? 'inline-flex items-center justify-center gap-2 rounded-full border border-white/35 px-4 py-2 text-sm font-semibold text-white transition hover:border-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
+    : SMALL_GHOST;
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label={`Add “${webinar.title}” to your calendar`}>
+      <button type="button" onClick={download} className={cls} data-testid="webinar-ics">
+        <CalendarPlus className="h-4 w-4" aria-hidden="true" /> Add to calendar (.ics)
+      </button>
+      {google && <ExternalA href={google} className={cls} testId="webinar-google">Google Calendar</ExternalA>}
+    </div>
+  );
+}
+
+function ResourceList({ resources, testId }) {
+  return (
+    <ul className="mt-2 space-y-1.5" data-testid={testId}>
+      {resources.map((r) => (
+        <li key={r.url}>
+          <ExternalA href={r.url} className="inline-flex items-center gap-1.5 text-sm font-semibold text-(--yd-blue-ink) underline decoration-1 underline-offset-4 hover:text-(--yd-navy)">
+            {r.title}
+          </ExternalA>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CoachingPanel({ coaching, now, viewerTimeZone }) {
+  const v = coachingView(coaching, now);
+  const [status, setStatus] = useState('');
+  const next = v.next;
+  return (
+    <section id="coaching" className={`${CARD} scroll-mt-24 p-5 sm:p-9`} aria-labelledby="yd-ws-coaching" data-testid="coaching">
+      <p className={EYEBROW}>Coaching &amp; support</p>
+      <h2 id="yd-ws-coaching" className="mt-2 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-(--yd-navy)">
+        <GraduationCap className="h-6 w-6 text-(--yd-blue-ink)" aria-hidden="true" /> Coaching webinars
+      </h2>
+      <p className="mt-2 text-base leading-relaxed text-slate-600">Live sessions to help you get the most from your Your Day campaigns. Times are shown in your own time zone.</p>
+
+      {next ? (
+        <div className="relative mt-6 overflow-hidden rounded-3xl bg-(--yd-navy) p-5 text-white sm:p-7" data-testid="next-webinar">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-(--yd-blue)/20 blur-3xl" />
+          <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.15em] text-(--yd-blue)">
+            {next.live ? <><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" /> Live now</> : 'Next webinar'}
+          </p>
+          <h3 className="mt-3 text-xl font-semibold leading-snug tracking-[-0.01em] text-balance sm:text-2xl">{next.title}</h3>
+          {next.description && <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-white/80">{next.description}</p>}
+          <WebinarWhen webinar={next} viewerTimeZone={viewerTimeZone} />
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            {next.joinUrl && (
+              <ExternalA href={next.joinUrl} className={`${btn.primary} max-sm:w-full`} testId="webinar-join">
+                {next.live ? 'Join now' : 'Join the webinar'}
+              </ExternalA>
+            )}
+            <AddToCalendar webinar={next} onResult={setStatus} tone="dark" />
+          </div>
+          {next.resources.length > 0 && (
+            <div className="mt-5 rounded-2xl bg-white p-4">
+              <p className="text-sm font-semibold text-slate-900">Session resources</p>
+              <ResourceList resources={next.resources} testId="next-webinar-resources" />
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700" data-testid="no-webinars">
+          The next coaching session will appear here as soon as it&rsquo;s scheduled.
+        </p>
+      )}
+      <p className="mt-2 min-h-[1.25rem] text-xs text-slate-600" role="status" aria-live="polite" data-testid="calendar-status">{status}</p>
+
+      {v.upcoming.length > 0 && (
+        <div className="mt-6">
+          <h3 className={H3}>Also coming up</h3>
+          <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200" data-testid="upcoming-webinars">
+            {v.upcoming.map((w) => (
+              <li key={w.id || w.startsAt} className="p-4">
+                <p className="font-semibold text-slate-900">{w.title}</p>
+                <WebinarWhen webinar={w} viewerTimeZone={viewerTimeZone} compact />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {w.joinUrl && <ExternalA href={w.joinUrl} className={SMALL_PRIMARY}>Join</ExternalA>}
+                  <AddToCalendar webinar={w} onResult={setStatus} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {v.past.length > 0 && (
+        <div className="mt-6">
+          <h3 className={H3}>Past sessions</h3>
+          <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200" data-testid="past-webinars">
+            {v.past.map((w) => (
+              <li key={w.id || w.startsAt} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-900">{w.title}</p>
+                  <p className="text-sm text-slate-600">{webinarTimes(w, { viewerTimeZone: viewerTimeZone || w.timeZone })?.local.date}</p>
+                </div>
+                {w.recordingUrl
+                  ? <ExternalA href={w.recordingUrl} className={SMALL_GHOST} testId="webinar-recording"><CirclePlay className="h-4 w-4" aria-hidden="true" /> Watch recording</ExternalA>
+                  : <span className="text-sm text-slate-500">Recording coming soon</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {v.resources.length > 0 && (
+        <div className="mt-6">
+          <h3 className={H3}>Resources</h3>
+          <ResourceList resources={v.resources} testId="coaching-resources" />
+        </div>
+      )}
     </section>
   );
 }
@@ -446,9 +962,10 @@ function CampaignList({ campaigns, sharing = true }) {
 
 function SponsorshipCard({ me, state }) {
   const f = sponsorshipFigures(me);
-  const showUse = state === 'approved' || state === 'reserved' || state === 'redeemed';
+  const places = placesLine(me.event);
+  const participating = state === 'approved';
   return (
-    <section aria-labelledby="yd-ws-sponsorship" className="relative overflow-hidden rounded-3xl border border-white/15 bg-(--yd-navy) p-6 text-white shadow-[0_20px_50px_-30px_rgba(0,31,73,0.6)] max-sm:p-5 sm:p-7">
+    <section aria-labelledby="yd-ws-sponsorship" className="relative overflow-hidden rounded-3xl border border-white/15 bg-(--yd-navy) p-6 text-white shadow-[0_20px_50px_-30px_rgba(0,31,73,0.6)] max-sm:p-5 sm:p-7" data-testid="sponsorship-card">
       <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-20 h-52 w-52 rounded-full bg-(--yd-blue)/15 blur-3xl" />
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-(--yd-blue)" id="yd-ws-sponsorship">Your sponsorship</p>
       <dl className="mt-4 divide-y divide-white/10">
@@ -460,29 +977,48 @@ function SponsorshipCard({ me, state }) {
           <dt className="text-sm text-white/75">You pay</dt>
           <dd className="text-xl font-semibold tracking-tight text-(--yd-blue)">{f.payable}</dd>
         </div>
+        {participating && (
+          <div className="flex items-baseline justify-between gap-4 py-3">
+            <dt className="text-sm text-white/75">Sponsored campaigns created</dt>
+            <dd className="text-xl font-semibold tracking-tight">{f.used}</dd>
+          </div>
+        )}
         <div className="flex items-baseline justify-between gap-4 pt-3">
-          <dt className="text-sm text-white/75">{showUse ? 'Sponsored campaigns used' : 'Sponsored campaigns per agent'}</dt>
-          <dd className="text-xl font-semibold tracking-tight">{showUse ? `${f.used} of ${f.limit}` : f.limit}</dd>
+          <dt className="text-sm text-white/75">Properties per agent</dt>
+          <dd className="text-xl font-semibold tracking-tight">{f.limitLabel}</dd>
         </div>
       </dl>
-      <p className="mt-4 text-xs leading-relaxed text-white/70">Nothing to pay for you, your vendor or your office.</p>
+      {places && <p className="mt-4 rounded-xl bg-white/[0.07] px-3 py-2 text-sm font-medium text-white/90">{places}</p>}
+      <p className="mt-4 text-xs leading-relaxed text-white/70">
+        {f.limit == null ? 'Submit as many eligible properties as you like while places remain. ' : ''}Nothing to pay for you, your vendor or your office.
+      </p>
     </section>
   );
 }
 
-const STEPS = [
-  { title: 'Register', body: 'Register with your Harcourts office details. We confirm you’re a Harcourts agent.' },
-  { title: 'Reserve your place', body: 'Once approved, reserve your one sponsored campaign. The place is held for you while you set it up.' },
-  { title: 'Create and follow', body: 'Create the campaign with nothing to pay, then follow its views, price opinions and registered buyers here.' },
-];
+function SupportCard({ me }) {
+  const s = supportView(me);
+  return (
+    <section aria-labelledby="yd-ws-support" className={`${CARD} p-5 sm:p-7`} data-testid="support-card">
+      <h2 id="yd-ws-support" className="flex items-center gap-2 text-lg font-semibold tracking-[-0.01em] text-(--yd-navy)">
+        <LifeBuoy className="h-5 w-5 text-(--yd-blue-ink)" aria-hidden="true" /> Need a hand?
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">Our Your Day team can help with your properties, campaigns and coaching.</p>
+      <a href={`mailto:${s.email}?subject=${encodeURIComponent('Your Day 2027')}`} className={`${btn.textLink} mt-3 inline-flex items-center gap-1.5 break-all text-sm`} data-testid="support-email">
+        <Mail className="h-4 w-4 shrink-0" aria-hidden="true" /> {s.email}
+      </a>
+      <p className="mt-2 text-sm text-slate-600" data-testid="support-hours">{s.hours}</p>
+    </section>
+  );
+}
 
-function HowItWorks({ state }) {
-  const step = currentStep(state);
+function HowItWorks({ state, me }) {
+  const step = currentStep(state, me);
   return (
     <section aria-labelledby="yd-ws-how" className={`${CARD} p-5 sm:p-7`} data-testid="how-it-works">
-      <p className={EYEBROW}>Step by step</p>
+      <p className={EYEBROW}>Done for you</p>
       <h2 id="yd-ws-how" className="mt-2 text-lg font-semibold tracking-[-0.01em] text-(--yd-navy)">How Your Day works</h2>
-      <ol className="mt-5 grid gap-5 sm:grid-cols-3 sm:gap-6">
+      <ol className="mt-5 grid gap-5 sm:grid-cols-2 sm:gap-6 xl:grid-cols-4">
         {STEPS.map((s, i) => {
           const n = i + 1;
           const done = step != null && n < step;
@@ -515,10 +1051,11 @@ function HowItWorks({ state }) {
 
 /** What Premarket prepares for every Your Day campaign, from the central brand: the agent sets nothing up. */
 const PREPARED = [
+  'Your listing imported and checked by our team',
   'Harcourts Your Day buyer page',
-  'Branded QR code and share message',
-  'Open-home iPad screen',
-  'Campaign report and emails',
+  'Email and SMS links for your CRM',
+  'Branded QR code for open homes',
+  'Campaign report',
 ];
 
 function PreparedForYou() {
@@ -530,8 +1067,8 @@ function PreparedForYou() {
         Branding is done for you
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-slate-600">
-        Premarket sets up the {b.partner.name} {b.event.shortName} look on every sponsored campaign. There&rsquo;s nothing for
-        you to design or upload, and your usual branding stays as it is for your other campaigns.
+        Premarket prepares every sponsored campaign with the {b.partner.name} {b.event.shortName} look. There&rsquo;s nothing
+        for you to build, design or upload, and your usual branding stays as it is for your other campaigns.
       </p>
       <ul className="mt-4 space-y-2 text-sm text-slate-800">
         {PREPARED.map((item) => (
@@ -582,18 +1119,34 @@ function KeyDates({ event, country }) {
 
 /* ───────────── page ───────────── */
 
-export default function WorkspaceView({ data, now, onReserve, reserving = false, notice = null, onDismissNotice, onSignOut, sharing = true }) {
-  const state = workspaceState(data, now);
+const HERO_LINE = {
+  approved: 'Submit the link to your property listing. Our team imports it, applies the Your Day branding and launches your sponsored campaign, with nothing to pay.',
+  default: 'Your application, your properties and how your sponsored campaigns are going, all in one place.',
+};
+
+export default function WorkspaceView({
+  data, now = Date.now(), onSubmit, onAct, notice = null, onDismissNotice, onSignOut, sharing = true, agentName = '', timeZone = null,
+}) {
+  const state = workspaceState(data);
   const participant = data.participant || null;
-  const campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
+  const campaigns = Array.isArray(data.campaigns) ? data.campaigns.filter((c) => c && typeof c === 'object') : [];
+  const submissions = Array.isArray(data.submissions) ? data.submissions.filter((s) => s && typeof s === 'object' && s.id) : [];
   const country = participant?.country;
   const office = participant?.declaredOffice;
+  const approved = state === 'approved';
+  const viewerTimeZone = useViewerTimeZone(timeZone);
+
+  const goToSubmit = (e) => {
+    const input = typeof document !== 'undefined' ? document.getElementById(SUBMIT_URL_ID) : null;
+    if (!input) return;
+    e.preventDefault();
+    input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    input.focus({ preventScroll: true });
+  };
 
   let panel;
   if (state === 'none') panel = <NonePanel eligibility={data.eligibility} />;
-  else if (state === 'approved') panel = <ReservePanel me={data} now={now} onReserve={onReserve} reserving={reserving} />;
-  else if (state === 'reserved') panel = <ReservedPanel me={data} now={now} />;
-  else if (state === 'redeemed') panel = <RedeemedPanel me={data} />;
+  else if (approved) panel = <SubmitPropertyPanel event={data.event} onSubmit={onSubmit} />;
   else panel = <MessagePanel state={state} participant={participant} />;
 
   return (
@@ -604,12 +1157,20 @@ export default function WorkspaceView({ data, now, onReserve, reserving = false,
           <h1 id="yd-ws-title" className="mt-3 text-[2rem] leading-[1.1] font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
             {data.event?.name || YOURDAY.name}
           </h1>
-          <p className="mt-4 hidden max-w-2xl text-lg leading-relaxed text-white/80 sm:block">
-            Your application, your sponsored campaign place and how your sponsored campaign is going, all in one place.
+          <p className={`mt-4 max-w-2xl text-base leading-relaxed text-white/80 sm:text-lg ${approved ? '' : 'hidden sm:block'}`} data-testid="hero-next-step">
+            {approved ? HERO_LINE.approved : HERO_LINE.default}
           </p>
+          {approved && (
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <a href="#submit-property" onClick={goToSubmit} className={`${btn.primary} max-sm:w-full`} data-testid="hero-submit">
+                <Link2 className="h-4 w-4" aria-hidden="true" /> Submit a property
+              </a>
+              <a href="#coaching" className={`${btn.ghostOnDark} max-sm:w-full`}>Coaching &amp; support</a>
+            </div>
+          )}
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 text-sm">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.06] px-3 py-1 font-semibold text-white" data-testid="state-label">
-              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${state === 'reserved' || state === 'redeemed' || state === 'approved' ? 'bg-emerald-400' : 'bg-(--yd-gold)'}`} />
+              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${approved ? 'bg-emerald-400' : 'bg-(--yd-gold)'}`} />
               {STATE_LABEL[state]}
             </span>
             {office?.name && (
@@ -622,14 +1183,17 @@ export default function WorkspaceView({ data, now, onReserve, reserving = false,
 
       <main id="main" className="mx-auto -mt-10 max-w-6xl px-5 pb-16 sm:-mt-14 sm:pb-20">
         <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
-          <div className="space-y-6 lg:col-span-8">
+          <div className="min-w-0 space-y-6 lg:col-span-8">
             {notice && <Notice notice={notice} onDismiss={onDismissNotice} />}
             {panel}
-            {campaigns.length > 0 && <CampaignList campaigns={campaigns} sharing={sharing} />}
-            <HowItWorks state={state} />
+            {approved && submissions.length > 0 && <SubmissionsList submissions={submissions} country={country} onAct={onAct} />}
+            {campaigns.length > 0 && <CampaignList campaigns={campaigns} agentName={agentName} sharing={sharing} />}
+            {approved && <CoachingPanel coaching={data.coaching} now={now} viewerTimeZone={viewerTimeZone} />}
+            <HowItWorks state={state} me={data} />
           </div>
-          <aside className="grid content-start gap-6 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1" aria-label="About your sponsorship">
+          <aside className="grid min-w-0 content-start gap-6 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1" aria-label="About your sponsorship">
             <SponsorshipCard me={data} state={state} />
+            <SupportCard me={data} />
             <PreparedForYou />
             <KeyDates event={data.event} country={country} />
           </aside>

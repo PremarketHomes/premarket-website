@@ -1,4 +1,5 @@
 import { authFetch } from '../../../utils/authFetch';
+import { fixtureEmailPreview } from './fixture';
 
 /**
  * Client for the superAdmin event routes (docs/yourday/api-contract.md, Admin section). Every permission is decided on
@@ -10,8 +11,18 @@ const REASONS = {
   'limit-reached': 'This agent has reached their sponsored campaign limit.',
   'office-limit-reached': 'This office has reached its sponsored campaign limit.',
   'not-approved': 'This agent has not been approved.',
+  'not-activated': 'This agent has not activated their Your Day access yet.',
   'event-closed': 'The event is not open.',
   'not-found': 'That record no longer exists.',
+  'invalid-url': 'That is not a valid listing link.',
+  'unsupported-url': 'Listings from that website cannot be submitted.',
+  'too-many': 'Too many submissions for this agent today.',
+  duplicate: 'This property has already been submitted.',
+  waitlisted: 'No sponsored place is free: the property joined the waitlist.',
+  'review-incomplete': 'The review is not complete yet.',
+  'country-mismatch': 'The property is not in the agent’s participation country.',
+  'invalid-status': 'That action is not available in the current status.',
+  conflict: 'Someone else changed this record: reload and try again.',
 };
 
 export function errorMessage(body, status) {
@@ -45,7 +56,22 @@ export function eventApi(eventId) {
     outbox: () => req('/outbox'),
     outboxEmail: (id) => req(`/outbox?id=${encodeURIComponent(id)}`),
     roster: (body) => req('/roster', { method: 'POST', body }),
+    // Managed property submissions (docs/yourday/submissions-contract.md, Admin API).
+    submissions: ({ status = '', country = '' } = {}) => req(`/submissions${query({ status, country })}`),
+    createSubmission: (body) => req('/submissions', { method: 'POST', body }),
+    submission: (sid) => req(`/submissions/${encodeURIComponent(sid)}`),
+    submissionAction: (sid, body) => req(`/submissions/${encodeURIComponent(sid)}`, { method: 'POST', body }),
+    submissionEmailPreview: (sid) => req(`/submissions/${encodeURIComponent(sid)}/email-preview`),
+    coaching: () => req('/coaching'),
+    coachingAction: (body) => req('/coaching', { method: 'POST', body }),
+    offices: () => req('/offices'),
   };
+}
+
+function query(params) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v));
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
 
 /**
@@ -72,5 +98,64 @@ export function fixtureApi(fx) {
     roster: (body) => copy(body?.action === 'reissue'
       ? { fixture: true, activationUrl: null }
       : { fixture: true, dryRun: body?.action !== 'import', summary: { total: (body?.rows || []).length, newAccounts: (body?.rows || []).length, existingAgents: 0, alreadyParticipating: 0, errors: 0 }, results: (body?.rows || []).map((r, i) => ({ line: r.line || i + 2, email: r.email, name: `${r.firstName} ${r.lastName}`, country: r.country, office: r.officeName, outcome: 'new-account' })) }),
+    submissions: ({ status = '', country = '' } = {}) => {
+      const all = fx.submissions?.submissions || [];
+      const inCountry = all.filter((s) => !country || (s.review?.country || s.agent?.country) === country);
+      // As the server: counts cover every submission (neither filter narrows them).
+      const counts = {};
+      all.forEach((s) => { counts[s.status] = (counts[s.status] || 0) + 1; });
+      const imports = all.map((s) => s.import).filter((i) => ['done', 'manual'].includes(i.status));
+      const median = (xs) => { const d = xs.filter(Number.isFinite).sort((a, b) => a - b); return d.length ? d[Math.floor(d.length / 2)] : null; };
+      const timed = all.map((s) => s.reviewDurationMs).filter(Number.isFinite);
+      return copy({
+        submissions: inCountry.filter((s) => !status || s.status === status).map(submissionRow),
+        counts,
+        measures: {
+          reviewsTimed: timed.length, medianReviewMs: median(timed),
+          importsFinished: imports.length, importsAutomatic: imports.filter((i) => i.status === 'done').length, medianImportMs: median(imports.map((i) => i.durationMs)),
+        },
+      });
+    },
+    createSubmission: write,
+    submission: (sid) => {
+      const found = (fx.submissions?.submissions || []).find((s) => s.id === sid);
+      return found ? copy({ submission: found }) : Promise.reject(Object.assign(new Error('That record no longer exists.'), { status: 404, reason: 'not-found' }));
+    },
+    submissionAction: write,
+    submissionEmailPreview: (sid) => {
+      const found = (fx.submissions?.submissions || []).find((s) => s.id === sid);
+      return found ? copy(fixtureEmailPreview(found)) : Promise.reject(Object.assign(new Error('That record no longer exists.'), { status: 404, reason: 'not-found' }));
+    },
+    coaching: () => copy(fx.coaching || { webinars: [], resources: [] }),
+    coachingAction: write,
+    offices: () => copy(fx.offices || { offices: [], totals: {} }),
+  };
+}
+
+/**
+ * The queue row the fixture serves for a submission: the same keys as the list route's row (`adminRow` in
+ * api/services/events/eventSubmissions.js; the tests compare them), so no imported text, review or price basis.
+ */
+export function submissionRow(s) {
+  const waitlisted = (s.history || []).filter((h) => h.status === 'waitlisted').at(-1);
+  return {
+    id: s.id,
+    status: s.status,
+    agentStatus: s.agentStatus,
+    url: s.url,
+    host: s.host,
+    address: s.address,
+    country: s.review?.country || s.agent?.country || null,
+    agent: { uid: s.uid, name: s.agent?.name || null, office: s.agent?.office || null },
+    submittedAt: s.submittedAt,
+    updatedAt: (s.history || []).at(-1)?.at || s.submittedAt,
+    importStatus: s.import?.status || 'pending',
+    missing: (s.import?.missing || []).length,
+    canApprove: s.canApprove,
+    propertyId: s.propertyId,
+    waitlistedAt: s.status === 'waitlisted' ? waitlisted?.at || null : null,
+    reservedUntil: s.status === 'reserved' ? s.allocation?.expiresAt || null : null,
+    duplicateOf: s.duplicateOf,
+    possibleDuplicates: (s.possibleDuplicates || []).length,
   };
 }

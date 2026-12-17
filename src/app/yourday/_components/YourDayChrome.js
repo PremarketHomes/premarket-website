@@ -11,7 +11,9 @@ import { TERMS_PATH } from '../_lib/landing';
  *
  * Every colour, name and notice comes from the central brand (utils/events/yourdayBranding.js).
  * Branding rules: Harcourts leads, as a plain text wordmark (Harcourts has not supplied or approved a logo, so none is
- * invented or borrowed from an office page); Premarket is present but understated.
+ * invented or borrowed from an office page: the only Harcourts images in the repo are individual OFFICE logos, such as
+ * /offices/hph/*, which are not the Harcourts brand); Premarket is present but understated ("Powered by Premarket").
+ * When Harcourts supplies approved Harcourts and Your Day logo files, they replace the wordmark in YourDayLockup only.
  */
 
 const BRAND = YOURDAY_BRANDING;
@@ -41,6 +43,26 @@ export function YourDayLockup({ size = 'md', className = '' }) {
 }
 
 /**
+ * "Powered by Premarket", positioned as on the HPH office landing pages (components/office-landing/OfficeLanding.js:
+ * the partner leads; Premarket appears with the same white-on-navy mark, /brand/premarket-on-dark.png). For navy
+ * backgrounds only.
+ */
+export function PoweredByPremarket({ className = '', logoClassName = 'h-4' }) {
+  return (
+    <span className={`inline-flex items-center gap-2 text-xs font-medium text-white/75 ${className}`}>
+      Powered by
+      <Image
+        src={PREMARKET_LOGO_ON_DARK.src}
+        alt={BRAND.poweredBy.name}
+        width={PREMARKET_LOGO_ON_DARK.width}
+        height={PREMARKET_LOGO_ON_DARK.height}
+        className={`${logoClassName} w-auto opacity-90`}
+      />
+    </span>
+  );
+}
+
+/**
  * The concept notice. Always visible while the branding is a proposal: it sits in the sticky header on every Your Day
  * screen. Disappears only once the central brand records Harcourts' approval.
  */
@@ -56,16 +78,23 @@ export function ConceptNotice({ className = '' }) {
   );
 }
 
-/** Sticky header: the concept notice plus the lockup and any page actions (`children`). */
+/**
+ * Sticky header: the concept notice, the lockup ("Powered by Premarket" beside it on wide screens) and any page actions
+ * (`children`).
+ */
 export function YourDayHeader({ children, homeHref = `/${YOURDAY.slug}` }) {
   return (
     <header className="sticky top-0 z-50">
       <ConceptNotice />
       <div className="border-b border-white/10 bg-(--yd-navy) text-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-5 sm:h-16">
-          <Link href={homeHref} className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--yd-blue)" aria-label={`${YOURDAY.name}: overview`}>
-            <YourDayLockup />
-          </Link>
+          <div className="flex min-w-0 items-center gap-5">
+            <Link href={homeHref} className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--yd-blue)" aria-label={`${YOURDAY.name}: overview`}>
+              <YourDayLockup />
+            </Link>
+            <span aria-hidden="true" className="hidden h-6 w-px bg-white/20 lg:block" />
+            <span className="hidden lg:block"><PoweredByPremarket /></span>
+          </div>
           {children && <nav aria-label="Your Day" className="flex items-center gap-2 sm:gap-3">{children}</nav>}
         </div>
       </div>
@@ -93,25 +122,18 @@ export const btn = {
 
 export function YourDayFooter() {
   return (
-    <footer className="bg-(--yd-navy-deep) text-white">
+    // data-yd-floating-hide: the landing's floating registration button steps aside while the footer is in view.
+    <footer className="bg-(--yd-navy-deep) text-white" data-yd-floating-hide="footer">
       <div className="mx-auto max-w-6xl px-5 pt-12 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
         <div className="flex flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <YourDayLockup />
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/70">
-              A proposed national partnership between Harcourts and Premarket for Australia and New Zealand.
+              A proposed national partnership between Harcourts and Premarket for Australia and New Zealand. Campaign
+              sponsorship and the fully managed service are provided by Premarket.
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs text-white/70">
-            <span>Campaign sponsorship by</span>
-            <Image
-              src={PREMARKET_LOGO_ON_DARK.src}
-              alt={BRAND.poweredBy.name}
-              width={PREMARKET_LOGO_ON_DARK.width}
-              height={PREMARKET_LOGO_ON_DARK.height}
-              className="h-4 w-auto opacity-90"
-            />
-          </div>
+          <PoweredByPremarket />
         </div>
         <div className="mt-10 border-t border-white/10 pt-6 text-xs leading-relaxed text-white/70">
           {showConceptNotice(BRAND) && <p className="font-medium text-white/85">{BRAND.conceptNotice}</p>}

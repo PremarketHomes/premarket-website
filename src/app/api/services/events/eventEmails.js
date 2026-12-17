@@ -1,6 +1,7 @@
 /**
- * Your Day notifications: application received, approved, allocation confirmed, reservation expiring, campaign
- * activated. (Milestone and buyer-registration notifications are the existing platform emails, unchanged.)
+ * Your Day notifications: application received, approved, sponsored place held, more information needed, campaign
+ * ready (type key `campaignActivated`). (Milestone and buyer-registration notifications are the existing platform
+ * emails, unchanged.)
  *
  * Every email is:
  *   - OFF unless switched on per type in the event console (defaults OFF everywhere, production included);
@@ -30,9 +31,58 @@ const fmtDate = (ms, country) => (Number.isFinite(ms) ? new Intl.DateTimeFormat(
   timeZone: country === 'NZ' ? 'Pacific/Auckland' : 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
 }).format(new Date(ms)) : '');
 
+const shortAddressText = (a) => String(a || '').split(',').slice(0, 2).join(',').trim();
+
+const fmtWebinar = (w) => {
+  if (!w?.startsAt) return '';
+  try {
+    const opts = { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' };
+    const au = new Intl.DateTimeFormat('en-AU', { ...opts, timeZone: 'Australia/Brisbane' }).format(new Date(w.startsAt));
+    const nz = new Intl.DateTimeFormat('en-NZ', { ...opts, timeZone: 'Pacific/Auckland', weekday: undefined, day: undefined, month: undefined }).format(new Date(w.startsAt));
+    return `${au} (${nz} in New Zealand)`;
+  } catch { return ''; }
+};
+
+const copyBlock = (label, body) => `<span style="display:block; margin:0 0 6px 0; font-size:12px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:0.6px;">${esc(label)}</span><span style="display:block; padding:12px 16px; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc; font-family:Menlo,Consolas,monospace; font-size:13px; line-height:1.55; color:#0f172a; white-space:pre-wrap; word-break:break-word;">${esc(body)}</span>`;
+
+/**
+ * The campaign-ready email: the campaign's links (email + SMS links are attributed separately), its QR code (an image
+ * Premarket serves itself), the workspace, copy-ready CRM wording for the agent's OWN database (Premarket never
+ * contacts it), the next coaching session and support. Every value is escaped.
+ */
+function campaignReadyTemplate(ctx, def, { dash, value, support }) {
+  const links = ctx.links || {};
+  const crm = ctx.crm || null;
+  const linkRow = (label, url) => (url ? `<strong>${esc(label)}:</strong> <a href="${esc(url)}" style="color:#0f172a; word-break:break-all;">${esc(url)}</a>` : '');
+  const paragraphs = [
+    { html: `Your Premarket campaign for <strong>${esc(ctx.address || 'your property')}</strong> is live as part of ${esc(def.name)}. It is sponsored (${esc(value)} value), so there is nothing to pay.` },
+    'Share it with your buyer database to start collecting anonymous price opinions and registrations of interest.',
+    { html: [linkRow('Email link', links.email), linkRow('SMS link', links.sms), linkRow('Buyer page', links.buyer)].filter(Boolean).join('<br/>') },
+  ];
+  if (ctx.qrUrl) paragraphs.push({ html: `<img src="${esc(ctx.qrUrl)}" width="160" height="160" alt="QR code for your campaign" style="display:block; width:160px; height:160px; border:1px solid #e2e8f0; border-radius:10px;" /><span style="display:block; margin-top:6px; font-size:13px; color:#64748b;">Print the QR code for open homes. A high-resolution version is in your workspace.</span>` });
+  if (crm) {
+    paragraphs.push('Copy-ready wording for your own CRM (send it yourself, only to contacts who have agreed to hear from you):');
+    paragraphs.push({ html: copyBlock('SMS', crm.sms) });
+    paragraphs.push({ html: copyBlock(`Email: ${crm.emailSubject}`, crm.emailBody) });
+  }
+  if (ctx.nextWebinar?.title) {
+    paragraphs.push({ html: `<strong>Next coaching session:</strong> ${esc(ctx.nextWebinar.title)}, ${esc(fmtWebinar(ctx.nextWebinar))}. The join link is in your workspace.` });
+  }
+  return {
+    subject: `Your ${def.shortName} campaign is ready: ${shortAddressText(ctx.address) || 'your property'}`,
+    heading: 'Your campaign is ready',
+    paragraphs,
+    cta: { label: 'Open my Your Day dashboard', url: dash },
+    afterCta: [
+      'Price opinions are buyers’ anonymous views, not valuations or offers, and they don’t set the price or the reserve.',
+      ...(support ? [support] : []),
+    ],
+  };
+}
+
 /**
  * Pure: subject + html (+ text) for one email type, in the central Harcourts Your Day layout (yourdayEmailLayout.js).
- * `ctx` = { firstName, email, country, expiresAtMs, address, propertyId }.
+ * `ctx` = { firstName, email, country, expiresAtMs, address, propertyId, links, qrUrl, crm, nextWebinar, message }.
  */
 export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027')) {
   // The activation invitation carries a personal link, so it is sent by eventAccountEmails.sendActivationInvitationOnce;
@@ -40,15 +90,16 @@ export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027'
   if (type === 'activationInvitation') {
     return renderActivationInvitation({ existingAccount: false, url: `${publicOrigin()}/${def.slug}/activate?t=PREVIEW`, expiresAtMs: Date.now() + 14 * 864e5, ...ctx }, def);
   }
-  const dash = `${publicOrigin()}/dashboard/yourday`;
+  const dash = ctx.dashboardUrl || `${publicOrigin()}/dashboard/yourday`;
   const value = `A$${def.sponsorship.valueAmount}`;
+  const support = def.support?.email ? `Questions? Contact us at ${def.support.email}${def.support.hours ? ` (${def.support.hours})` : ''}.` : null;
   const TEMPLATES = {
     applicationReceived: {
       subject: `We’ve received your ${def.shortName} application`,
       heading: 'Application received',
       paragraphs: [
         `Thanks for applying to take part in ${def.name}.`,
-        'We’ll confirm your participation shortly. Once approved, you’ll be able to reserve your sponsored Premarket campaign from your Your Day workspace.',
+        'We’ll confirm your participation shortly. Once approved, you can submit your properties from your Your Day workspace and we’ll prepare each campaign for you.',
       ],
       cta: { label: 'Open my Your Day workspace', url: dash },
     },
@@ -57,33 +108,36 @@ export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027'
       heading: 'You’re approved',
       paragraphs: [
         `Your participation in ${def.name} has been approved.`,
-        `Your sponsored Premarket campaign (${value} value, nothing to pay) is ready to reserve from your workspace.`,
+        `Submit a property by pasting the link to its online listing. Premarket prepares the campaign for you, and each sponsored campaign (${value} value) costs you nothing.`,
       ],
-      cta: { label: 'Reserve my sponsored campaign', url: dash },
+      cta: { label: 'Submit a property', url: dash },
     },
     allocationConfirmed: {
-      subject: `Your sponsored ${def.shortName} campaign is reserved`,
-      heading: 'Your place is reserved',
-      paragraphs: ['Your sponsored Premarket campaign is reserved for you.'],
-      details: [['Value', `${value} (sponsored)`], ['You pay', '$0'], ['Create your campaign by', fmtDate(ctx.expiresAtMs, ctx.country)]],
-      cta: { label: 'Create my campaign', url: dash },
-      afterCta: ['If your campaign isn’t created by then, the place is released so another agent can use it.'],
+      subject: `A sponsored ${def.shortName} place is held for your property`,
+      heading: 'Your sponsored place is held',
+      paragraphs: [{ html: `A sponsored place is now held for <strong>${esc(ctx.address || 'your property')}</strong>. We’re finishing your campaign and will email you as soon as it’s ready.` }],
+      details: [['Value', `${value} (sponsored)`], ['You pay', '$0']],
+      cta: { label: 'Open my Your Day workspace', url: dash },
     },
+    // Not used for property submissions (Premarket holds those places itself); kept for older reservations only.
     reservationExpiring: {
       subject: `Reminder: your ${def.shortName} place is held until ${fmtDate(ctx.expiresAtMs, ctx.country)}`,
       heading: 'Your reserved place is about to expire',
-      paragraphs: [{ html: `Your sponsored campaign place is held until <strong>${esc(fmtDate(ctx.expiresAtMs, ctx.country))}</strong>. Create your campaign before then to keep it.` }],
-      cta: { label: 'Create my campaign', url: dash },
+      paragraphs: [{ html: `Your sponsored campaign place is held until <strong>${esc(fmtDate(ctx.expiresAtMs, ctx.country))}</strong>.` }],
+      cta: { label: 'Open my Your Day workspace', url: dash },
     },
-    campaignActivated: {
-      subject: `Your ${def.shortName} campaign is set up`,
-      heading: 'Your sponsored campaign is set up',
+    infoRequested: {
+      subject: `We need a little more information about ${ctx.address ? shortAddressText(ctx.address) : 'your property'}`,
+      heading: 'A quick question about your property',
       paragraphs: [
-        { html: `Your Premarket campaign for <strong>${esc(ctx.address || 'your property')}</strong> has been created as part of ${esc(def.name)}. It is sponsored, so there is nothing to pay.` },
-        'Your Harcourts Your Day buyer page, QR code and share message are ready for you in your workspace. Share your campaign link with buyers to start collecting price opinions and registrations.',
+        { html: `We’re preparing your Your Day campaign for <strong>${esc(ctx.address || 'your property')}</strong> and need a little more information:` },
+        { html: `<span style="display:block; padding:12px 16px; border-left:3px solid #94a3b8; background:#f8fafc; white-space:pre-wrap;">${esc(ctx.message || '')}</span>` },
+        'Reply from your Your Day workspace and we’ll take it from there.',
       ],
-      cta: { label: 'View my campaign', url: dash },
+      cta: { label: 'Reply in my workspace', url: dash },
+      afterCta: support ? [support] : [],
     },
+    campaignActivated: campaignReadyTemplate(ctx, def, { dash, value, support }),
   };
   const T = Object.prototype.hasOwnProperty.call(TEMPLATES, type) ? TEMPLATES[type] : null;
   if (!T) throw new Error(`Unknown event email type: ${type}`);
@@ -91,7 +145,7 @@ export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027'
     ...T,
     greetingName: ctx.firstName || 'there',
     recipientEmail: ctx.email,
-    reason: `You’re receiving this because you applied to take part in ${def.name} on Premarket.`,
+    reason: `You’re receiving this because you’re taking part in ${def.name} on Premarket.`,
     orgLabel: ctx.country === 'NZ' ? 'Premarket' : 'Premarket Australia',
   });
 }

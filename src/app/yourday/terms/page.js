@@ -24,18 +24,21 @@ export async function generateMetadata() {
 /**
  * DRAFT participation terms: a plain-English summary for legal review, not terms anyone has agreed to. Figures come
  * from the event definition so the draft can't drift from the page that links to it.
+ *
+ * Draft 3 (yourday-2027-draft-3): fully managed service; several properties per agent; a place is used only when
+ * Premarket confirms an eligible property (registration and activation use none); the agent's content-rights and vendor
+ * confirmation; Premarket review before publication; no automatic paid conversion (explicit price acceptance).
  */
 function sections() {
   const v = sponsorshipView(YOURDAY);
   const countries = countriesLabel(v.countries);
-  const ttl = YOURDAY.sponsorship.reservationTtlHours;
   return [
     {
       id: 'status',
       title: 'Status of these terms',
       body: [
         `This is a draft summary prepared for legal review. It is not in force and nobody is bound by it. Your Day is a proposed partnership concept between Harcourts and Premarket, subject to Harcourts approval, and is not a public offer.`,
-        `Final terms, if the program proceeds, will be shown to each agent for acceptance before registration. The version an agent accepts is recorded with their registration (this draft: ${YOURDAY.termsVersion}).`,
+        `Final terms, if the program proceeds, will be shown to each agent for acceptance when they register or activate a prepared workspace. The version an agent accepts is recorded with their participation (this draft: ${YOURDAY.termsVersion}).`,
       ],
     },
     {
@@ -48,10 +51,11 @@ function sections() {
       ],
     },
     {
-      id: 'prepared',
-      title: 'Your prepared Your Day workspace',
+      id: 'managed',
+      title: 'A fully managed service',
       body: [
-        'Premarket prepares each participating agent’s Your Day workspace, including the Harcourts Your Day branding, campaign templates, reports, sharing assets and QR codes. Agents do not configure branding for sponsored campaigns, and Your Day branding applies only to Your Day campaigns: an agent’s or office’s existing Premarket branding is not changed.',
+        'Premarket prepares each participating agent’s Your Day workspace and builds each sponsored campaign for the agent. The agent submits the property’s listing link; Premarket imports the listing, prepares the campaign, applies the Harcourts Your Day branding and provides the campaign links and QR code. Agents do not create sponsored campaigns or configure their branding.',
+        'Your Day branding applies only to Your Day campaigns: an agent’s or office’s existing Premarket branding is not changed.',
       ],
     },
     {
@@ -66,30 +70,39 @@ function sections() {
       title: 'Eligibility and approval',
       body: [
         `Registration is open to Harcourts agents in ${countries}, subject to verification and approval by Premarket.`,
-        `Each approved agent may activate one sponsored campaign initially. Any change to that limit will be communicated before it applies.`,
+        'An approved agent may submit several properties. Premarket may limit how many properties an agent can submit at once, to manage demand fairly, and decides whether each submitted property is eligible.',
       ],
     },
     {
       id: 'places',
-      title: 'Limited places and reservations',
+      title: 'Limited places',
       body: [
-        `Places are limited to ${v.cap} sponsored campaigns across both countries and are allocated to approved agents while places remain, generally in the order agents are approved and reserve a place.`,
-        `A reserved place is held for ${ttl} hours. If a campaign is not created with it in that time, the reservation expires and the place may be released to another agent. Agents who can’t be offered a place may be placed on a waitlist.`,
+        `Places are limited to ${v.cap} sponsored campaigns, combined across both countries. Each eligible property uses one place when Premarket confirms it, while places remain.`,
+        'Registering for Your Day and activating a Your Day workspace do not use a place.',
+        'A place may be released if the property is withdrawn or its campaign can’t be completed. When no place is available, a property may be placed on a waitlist and offered a place if one becomes available.',
+      ],
+    },
+    {
+      id: 'content',
+      title: 'Listing content and the vendor’s agreement',
+      body: [
+        'When submitting a property, the agent confirms that they are authorised to provide the listing content and photography for reuse in the Premarket campaign, and that the vendor has agreed to the property taking part in Your Day.',
+        'Premarket reviews every campaign before anything is published, and may ask the agent for more information or decline a property, for example if the content or the vendor’s agreement can’t be confirmed.',
       ],
     },
     {
       id: 'withdrawal',
       title: 'Premarket may decline or withdraw',
       body: [
-        'Premarket may decline a registration, or withdraw an approval, a reserved place or a sponsored campaign, for example if eligibility can’t be verified, the platform is misused, these terms are not followed, or the program is paused or ends.',
+        'Premarket may decline a registration or a submitted property, or withdraw an approval, a place or a sponsored campaign, for example if eligibility can’t be verified, the listing content can’t be confirmed as authorised, the platform is misused, these terms are not followed, or the program is paused or ends.',
       ],
     },
     {
       id: 'after',
       title: 'No automatic conversion or charges',
       body: [
-        'A sponsored campaign does not convert into a paid campaign, and no charge is made automatically when Your Day ends.',
-        'Any future paid Premarket campaign requires the agent’s explicit acceptance of Premarket’s commercial terms at that time.',
+        'A sponsored campaign does not convert into a paid campaign, and no charge is made automatically, during Your Day or when it ends.',
+        'Any paid Premarket campaign requires the agent’s explicit acceptance of its price before it starts.',
       ],
     },
     {
@@ -113,7 +126,15 @@ function sections() {
       id: 'opinions',
       title: 'Price opinions are not offers',
       body: [
-        'Buyer price opinions are anonymous feedback. They are not offers, they do not bind the buyer or the vendor, and they are not valuations or appraisals. Premarket is a technology platform, not a real estate agency, and does not conduct negotiations or accept offers.',
+        'Buyer price opinions are anonymous feedback. They are not offers, they do not bind the buyer or the vendor, and they are not valuations, appraisals or price guides. Premarket is a technology platform, not a real estate agency, and does not conduct negotiations or accept offers.',
+      ],
+    },
+    {
+      id: 'compliance',
+      title: 'Price indication and auction rules',
+      body: [
+        'Agents remain responsible for complying with the price-indication, underquoting and auction laws and rules that apply to them in their Australian state or territory, and in New Zealand. Buyer price opinions are not a price indication for a property and must not be used as one.',
+        'Auction reserves are set by the vendor with their agent. Buyer feedback can inform that discussion alongside comparable sales and the agent’s expertise. Premarket does not promise any sale, price or auction result.',
       ],
     },
     {

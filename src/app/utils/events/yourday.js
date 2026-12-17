@@ -44,9 +44,24 @@ export const YOURDAY = Object.freeze({
     valueAmount: 199,
     valueCurrency: 'AUD',
     payableAmount: 0,
-    perAgentLimit: 1, // no office or geographic quotas: places are first come, first served across AU and NZ
+    // No per-agent, per-office or per-country limit by default: an agent may submit several properties, and each
+    // eligible property takes one place from the combined 100 (AU + NZ). null = no limit; a Premarket admin may set one
+    // (1–100) in the console. The 100-place cap is structural and separate.
+    perAgentLimit: null,
+    // A place is reserved for one property submission when Premarket confirms it eligible, and redeemed when its
+    // campaign is created. An unused reservation lapses after this long (or is released by an admin).
     reservationTtlHours: 72,
     requiresApproval: true,
+  }),
+  // Fully managed service: the agent submits a link to their existing online listing; Premarket imports it, reviews it,
+  // applies the Your Day branding and creates the campaign. Agents never build campaigns themselves in Your Day.
+  submissions: Object.freeze({
+    maxPerAgentPerDay: 20, // abuse guard only (not a campaign limit)
+    maxOpenPerAgent: 50,
+  }),
+  support: Object.freeze({
+    email: 'knockknock@premarket.homes',
+    hours: 'Monday to Friday, 9 am to 5 pm (Brisbane time)',
   }),
   // PLACEHOLDER dates (decisions register #1). Shown as "to be confirmed" in the UI while placeholder is true.
   dates: Object.freeze({
@@ -55,12 +70,15 @@ export const YOURDAY = Object.freeze({
     NZ: Object.freeze({ registrationOpens: '2027-02-01', campaignsOpen: '2027-02-08', yourDay: '2027-03-20', closes: '2027-04-30' }),
   }),
   // draft-2 (2026-12-16): A$199 value; participation includes being named in Harcourts leadership reporting (no
-  // individual opt-out toggle). Bump this whenever the terms text changes: agents then accept the new version.
-  termsVersion: 'yourday-2027-draft-2',
+  // individual opt-out toggle).
+  // draft-3 (2026-12-17): fully managed service; several properties per agent; the agent confirms they are authorised
+  // to use their listing content (and the vendor agrees) when they submit a property link.
+  // Bump this whenever the terms text changes: agents then accept the new version.
+  termsVersion: 'yourday-2027-draft-3',
   // Terms versions whose text discloses that participating agents are named (name, photo, office, country, campaign
   // totals) in authorised Harcourts leadership reporting. An agent who accepted an EARLIER version is named only if
   // they opted in under it (their recorded `leadershipNameConsent`), so no earlier choice is ever overridden.
-  namedReportingTermsVersions: Object.freeze(['yourday-2027-draft-2']),
+  namedReportingTermsVersions: Object.freeze(['yourday-2027-draft-2', 'yourday-2027-draft-3']),
 });
 
 export const EVENTS = Object.freeze({ [YOURDAY_ID]: YOURDAY });
@@ -73,7 +91,10 @@ export const isCountry = (c) => COUNTRY_CODES.includes(c);
 export function formatMoney(amount, currency, { decimals = 0 } = {}) {
   const n = Number(amount);
   if (!Number.isFinite(n)) return '–';
-  // en-AU renders AUD as "$200" and NZD as "NZ$200"; AUD gets an explicit "A" so the two can never be confused.
-  const s = new Intl.NumberFormat('en-AU', { style: 'currency', currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n);
-  return currency === 'AUD' ? `A${s}` : s;
+  // Always "A$200" / "NZ$200", whatever the runtime's locale data (Node's en-AU data renders NZD as "NZD 200"), so the
+  // two currencies can never be confused.
+  const s = new Intl.NumberFormat('en-AU', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n);
+  if (currency === 'AUD') return s.replace('$', 'A$');
+  if (currency === 'NZD') return s.replace('$', 'NZ$');
+  return s;
 }

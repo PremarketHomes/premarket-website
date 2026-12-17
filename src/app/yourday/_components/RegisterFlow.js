@@ -115,12 +115,13 @@ function RegisterAside({ view, event, step }) {
           Register for {YOURDAY.shortName} 2027
         </h1>
         <p className="mt-4 leading-relaxed text-white/80">
-          {view.total} in campaign sponsorship for {view.cap} Harcourts property campaigns across {countriesLabel(view.countries)}.
+          {view.total} in campaign sponsorship for {view.cap} Harcourts property campaigns across {countriesLabel(view.countries)},
+          fully managed by Premarket.
         </p>
         {/* On phones the form matters most: the summary list is left to larger screens. */}
         <ul className="mt-7 hidden space-y-3.5 text-[0.95rem] sm:block">
           {[
-            [Ticket, `One sponsored campaign per approved agent, standard value ${view.value}`],
+            [Ticket, `Campaigns built for you by Premarket, standard value ${view.value} each`],
             [BadgeCheck, `${view.payable} to vendors, agents and offices`],
             [ShieldCheck, 'Buyer identities are never shown with their price opinions'],
           ].map(([Icon, text]) => (
@@ -606,8 +607,9 @@ function ApplicationForm({ userData, onApplied, reload }) {
         {busy ? <><LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Submitting…</> : <>Submit registration <ArrowRight className="h-4 w-4" aria-hidden="true" /></>}
       </button>
       <p className="text-center text-xs leading-relaxed text-slate-600">
-        Registering doesn&rsquo;t reserve a place or create a campaign. Once you&rsquo;re approved, you reserve your sponsored
-        place from your Your Day dashboard.
+        Registering doesn&rsquo;t use a sponsored place. Once you&rsquo;re approved, you send us your property links from
+        your Your Day dashboard and Premarket builds each campaign. A place is used only when Premarket confirms an
+        eligible property.
       </p>
     </form>
   );

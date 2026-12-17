@@ -123,9 +123,14 @@ export function SignInScreen() {
   };
 
   const forgotHref = returnTo && safeYourDayReturnTo(returnTo) ? `${FORGOT_PATH}?returnTo=${encodeURIComponent(safeYourDayReturnTo(returnTo))}` : FORGOT_PATH;
+  // "Leadership Login" on the landing page is this same sign-in, returning to the leadership dashboard.
+  const forLeaders = safeYourDayReturnTo(returnTo)?.split(/[?#]/)[0] === LEADERSHIP_PATH;
+  const shell = forLeaders
+    ? { eyebrow: 'Leadership login', intro: 'Use your Premarket email and password. You’ll go straight to Your Day leadership reporting.' }
+    : { eyebrow: 'Agent login', intro: 'Use your Premarket email and password. You’ll go straight to your Your Day dashboard.' };
   return (
-    <AuthShell eyebrow="Sign in" title={`Sign in to ${YOURDAY.shortName} 2027`} intro="Use your Premarket email and password. You’ll go straight to your Your Day dashboard.">
-      {loading || routing ? <Busy label={routing ? 'Opening your Your Day dashboard' : 'Loading'} /> : (
+    <AuthShell eyebrow={shell.eyebrow} title={`Sign in to ${YOURDAY.shortName} 2027`} intro={shell.intro}>
+      {loading || routing ? <Busy label={routing ? (forLeaders ? 'Opening Your Day leadership reporting' : 'Opening your Your Day dashboard') : 'Loading'} /> : (
         <form onSubmit={submit} noValidate className="space-y-5" data-testid="yd-sign-in-form">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-full bg-(--yd-navy)/[0.06]"><LogIn className="h-5 w-5 text-(--yd-navy)" aria-hidden="true" /></span>
@@ -145,7 +150,9 @@ export function SignInScreen() {
           </button>
           <div className="flex flex-col items-center gap-2 text-sm text-slate-600 sm:flex-row sm:justify-between">
             <Link href={forgotHref} className={btn.textLink}>Forgotten your password?</Link>
-            <span>New to Your Day? <Link href={REGISTER_PATH} className={btn.textLink}>Register</Link></span>
+            {forLeaders
+              ? <span>Leadership access is set up by Premarket.</span>
+              : <span>New to Your Day? <Link href={REGISTER_PATH} className={btn.textLink}>Register</Link></span>}
           </div>
         </form>
       )}

@@ -1071,7 +1071,7 @@ export async function buildPromoExclusion({ propertyId, propertyAddress, agentUs
  * run and never sent to Xero. Like a promotion, it is a real campaign: `testCampaign` is not set, so it counts in
  * reporting (including the office's own HPH reporting, if that office takes part).
  */
-export async function buildSponsorshipExclusion({ propertyId, propertyAddress, agentUserId, eventId, allocationId, valueAmount, valueCurrency = 'AUD', reason }) {
+export async function buildSponsorshipExclusion({ propertyId, propertyAddress, agentUserId, eventId, allocationId, valueAmount, valueCurrency = 'AUD', reason, attribution = null }) {
   if (!propertyId || !agentUserId || !eventId || !allocationId) throw new Error('buildSponsorshipExclusion: missing arguments');
   // The value comes from the event definition (A$199 for Your Day 2027); there is deliberately no default here, so a
   // stale constant can never be recorded. It is a snapshot: later changes to the event value never rewrite it.
@@ -1091,9 +1091,19 @@ export async function buildSponsorshipExclusion({ propertyId, propertyAddress, a
     sponsorship: {
       eventId,
       allocationId,
+      campaignId: propertyId,
       valueAmount: Number(valueAmount),
       valueCurrency: valueCurrency || 'AUD',
       payableAmount: 0,
+      // Who the sponsored campaign is attributed to (a snapshot for audit; nothing reads it to bill).
+      ...(attribution ? {
+        submissionId: attribution.submissionId || null,
+        agentUid: agentUserId,
+        officeId: attribution.officeId || null,
+        officeKey: attribution.officeKey || null,
+        officeName: attribution.officeName || null,
+        country: attribution.country || null,
+      } : {}),
     },
     adjustment: { action: 'excluded', reason: reason || 'Sponsored event campaign. Not billable.', adminUid: null, by: 'sponsorship', at: FieldValue.serverTimestamp() },
   };

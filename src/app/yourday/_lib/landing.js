@@ -13,6 +13,10 @@ export const APPLY_URL = `/api/events/${YOURDAY.id}/apply`;
 export const REGISTER_PATH = `/${YOURDAY.slug}/register`;
 export const TERMS_PATH = `/${YOURDAY.slug}/terms`;
 export const AGENT_DASHBOARD_PATH = `/dashboard/${YOURDAY.slug}`;
+// The two logins both use the Your Day branded sign-in (never the generic Premarket login page). Leadership returns
+// to the leadership dashboard, which _lib/auth.js safeYourDayReturnTo allows.
+export const AGENT_LOGIN_HREF = `/${YOURDAY.slug}/sign-in`;
+export const LEADERSHIP_LOGIN_HREF = `/${YOURDAY.slug}/sign-in?returnTo=/dashboard/${YOURDAY.slug}/leadership`;
 
 /* ───────────── sponsorship figures ───────────── */
 
@@ -66,6 +70,22 @@ function pickFinite(obj, keys) {
 export const countriesLabel = (names) =>
   names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
+/** The hero headline and the line beneath it. */
+export const HERO_HEADLINE = 'Your Day. Your Buyers. Your Advantage.';
+export const HERO_SUBHEAD = 'Activate your database. Understand your buyers. Prepare your vendors for auction day.';
+
+/**
+ * The hero's sponsorship lines, from the figures. The approximate headline figure is always followed by the exact
+ * calculation: "Approximately A$20,000 in campaign sponsorship…" then "Exactly 100 × A$199 = A$19,900. $0 payable…".
+ */
+export function heroOffer(view) {
+  return {
+    campaigns: `${view.cap} sponsored property campaigns across ${countriesLabel(view.countries)}`,
+    sponsorship: `${headlineText(view)} in campaign sponsorship, fully managed by Premarket`,
+    exact: `${view.headline.approximate ? 'Exactly ' : ''}${view.calculation}. ${view.payable} payable by agents, offices or vendors.`,
+  };
+}
+
 /** The hero's central message, built from the figures so it can never drift from the definition. */
 export function centralMessage(view) {
   return {
@@ -76,15 +96,168 @@ export function centralMessage(view) {
   };
 }
 
+/* ───────────── availability (live counter) ───────────── */
+
+const isCount = (n) => Number.isInteger(n) && n >= 0;
+
 /**
- * The places line under the hero. Shows a live count only when the server sent a real number; otherwise (route not
- * built yet, 404, network error) the cap alone, so the page never shows a made-up or stale figure.
+ * Sponsored places remaining, from the live public event only: `availability.remaining` (the combined AU + NZ place
+ * ledger), else the older `placesRemaining`. `known` is false whenever the server sent no real number (still loading,
+ * route missing, error): the page then shows no number at all, never a made-up, hardcoded or stale one.
  */
+export function availabilityView(liveEvent, cap = YOURDAY.sponsorship.cap) {
+  const a = liveEvent?.availability;
+  const total = isCount(a?.cap) && a.cap > 0 ? a.cap : cap;
+  const raw = isCount(a?.remaining) ? a.remaining : isCount(liveEvent?.placesRemaining) ? liveEvent.placesRemaining : null;
+  if (raw == null) return { known: false, cap: total, remaining: null, full: false };
+  const remaining = Math.min(raw, total);
+  return { known: true, cap: total, remaining, full: remaining === 0 };
+}
+
+/** The waitlist line once every place is allocated (registration still opens the door; nothing is promised). */
+export const waitlistText = (cap) => `All ${cap} sponsored places are allocated: register to join the waitlist`;
+
+/** The places line under the hero and on the register page. The cap alone until a real live number arrives. */
 export function placesLabel(liveEvent, cap = YOURDAY.sponsorship.cap) {
-  const n = liveEvent?.placesRemaining;
-  if (!Number.isFinite(n) || n < 0) return { live: false, text: `Limited to ${cap} sponsored campaigns` };
-  if (n === 0) return { live: true, text: `All ${cap} sponsored places are currently allocated` };
-  return { live: true, text: `${n} of ${cap} sponsored places remaining` };
+  const av = availabilityView(liveEvent, cap);
+  if (!av.known) return { live: false, text: `Limited to ${av.cap} sponsored campaigns` };
+  if (av.full) return { live: true, text: waitlistText(av.cap) };
+  return { live: true, text: `${av.remaining} of ${av.cap} sponsored places remaining` };
+}
+
+/**
+ * The floating registration button's copy. A plain count of what is genuinely left (no countdowns, no "hurry", no
+ * "only"): "Register for Your Day — 38 sponsored campaigns remaining". No number while loading or on error.
+ */
+export function floatingCtaCopy(av) {
+  if (!av?.known) return { label: 'Register for Your Day', detail: null, waitlist: false };
+  if (av.full) return { label: 'Join the waitlist', detail: waitlistText(av.cap), waitlist: true };
+  return { label: 'Register for Your Day', detail: `${av.remaining} sponsored ${av.remaining === 1 ? 'campaign' : 'campaigns'} remaining`, waitlist: false };
+}
+
+/* ───────────── coaching webinars ───────────── */
+
+/** The ten weekly live coaching topics. */
+export const COACHING_TOPICS = Object.freeze([
+  'How to activate your database',
+  'How to distribute campaigns through your CRM',
+  'How to run effective SMS blasts',
+  'How to run effective email blasts',
+  'Why using both channels matters',
+  'How to interpret buyer price opinions',
+  'How to identify interested buyers',
+  'How to use reports in vendor meetings',
+  'How to prepare for auction reserve discussions',
+  'How to maximise engagement through Your Day',
+]);
+
+/**
+ * The next webinar (`event.nextWebinar` = { title, startsAt, timeZone } | null) in the VIEWER's own time zone, labelled
+ * as such. Never a joining link: that goes only to registered agents, inside their workspace. Null when absent or invalid.
+ * `timeZone` is for tests; in the browser it is the viewer's zone.
+ */
+export function nextWebinarView(webinar, { timeZone } = {}) {
+  if (!webinar || typeof webinar !== 'object') return null;
+  const t = typeof webinar.startsAt === 'string' ? Date.parse(webinar.startsAt) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const opts = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' };
+  let zone = timeZone;
+  let when;
+  try {
+    zone = zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    when = new Intl.DateTimeFormat('en-AU', { ...opts, timeZone: zone }).format(t);
+  } catch {
+    zone = 'UTC';
+    when = new Intl.DateTimeFormat('en-AU', { ...opts, timeZone: zone }).format(t);
+  }
+  const title = typeof webinar.title === 'string' && webinar.title.trim() ? webinar.title.trim().slice(0, 140) : 'Your Day coaching webinar';
+  return { title, when, dateTime: new Date(t).toISOString(), zoneLabel: `Shown in your local time (${zone})` };
+}
+
+/* ───────────── page content ───────────── */
+
+/** "How Your Day works": exactly six steps. Agents never build campaigns: Premarket does. */
+export const HOW_IT_WORKS = Object.freeze([
+  { key: 'activate', title: 'Activate your account', body: 'Your Your Day workspace is professionally prepared for you. Activate it in a few minutes.' },
+  { key: 'link', title: 'Send us your property link', body: 'Paste the listing link from your dashboard. There is no manual campaign creation.' },
+  { key: 'build', title: 'We build your campaign', body: 'Premarket imports the listing, prepares the campaign and applies the Your Day branding.' },
+  { key: 'receive', title: 'Receive your campaign links and QR code', body: 'Your links and QR code arrive ready to share, once Premarket has reviewed the campaign.' },
+  { key: 'database', title: 'Activate your buyer database', body: 'Share through your CRM by SMS and email, with weekly live coaching webinars to help.' },
+  { key: 'auction', title: 'Prepare for auction day', body: 'Use anonymous buyer feedback and registered interest to prepare your vendor for auction day.' },
+]);
+
+/** The auction value of Your Day: seven benefits, none of them a promised outcome. */
+export const AUCTION_BENEFITS = Object.freeze([
+  { key: 'database', title: 'Activate your existing database', body: 'Give the buyers you already know a reason to engage, through the channels you already use.' },
+  { key: 'expectations', title: 'Understand buyer price expectations', body: 'See the spread of anonymous buyer price opinions before auction day.' },
+  { key: 'interested', title: 'Identify interested buyers', body: 'Buyers who want to go further register separately, so you know who to follow up.' },
+  { key: 'alignment', title: 'Improve vendor alignment', body: 'Talk through real buyer feedback with your vendor, not guesswork.' },
+  { key: 'reserves', title: 'Set informed auction reserves', body: 'Bring buyer feedback into reserve discussions, alongside comparable sales and your own expertise.' },
+  { key: 'preparation', title: 'Improve auction preparation', body: 'Walk into auction day knowing how buyers have engaged with the campaign.' },
+  { key: 'outcomes', title: 'Support successful sales outcomes', body: 'Better informed vendors and better prepared agents, working from the same evidence.' },
+]);
+
+/** Price-indication note shown with the benefits. Plain words: opinions are not valuations, guides or quotes. */
+export const PRICE_INDICATION_NOTE =
+  'Buyer price opinions are anonymous buyer sentiment. They are not valuations, appraisals or price guides, and are not a price indication for the property. Auction reserves are set by the vendor with their agent, using buyer feedback alongside comparable sales and the agent’s expertise. Agents remain responsible for complying with the price-indication, underquoting and auction rules of their state or territory, and in New Zealand.';
+
+/** Everything included in a sponsored Your Day campaign. */
+export const INCLUDED_SERVICES = Object.freeze([
+  'Fully managed campaign creation',
+  'Automated listing imports',
+  'Central Your Day branding',
+  'Weekly live coaching webinars',
+  'SMS and email database activation coaching',
+  'Anonymous buyer price opinions',
+  'Separate buyer registrations',
+  'Vendor reporting',
+  'Auction reserve preparation support',
+  'Harcourts leadership reporting',
+  'Onboarding and technical support',
+]);
+
+/**
+ * HPH launch case study: AGGREGATES ONLY, from the internal case study pack (verified Premarket production data, weekly
+ * report method; snapshot 9 Dec 2026). No agent names, no property or vendor details, no HPH logo, no testimonials and
+ * no sales outcomes: never add any here.
+ *
+ * EXTERNAL USE AWAITS LUKE'S SIGN-OFF on the open case-study decisions (naming, logo use and the other questions in the
+ * case study pack). Until then this section exists only on the gated staging concept, under the concept notice.
+ */
+export const HPH_CASE_STUDY = Object.freeze({
+  label: 'Harcourts Property Hub launch, 22 Oct – 9 Dec 2026',
+  campaigns: 29,
+  agents: 22,
+  views: 2238,
+  priceOpinions: 147,
+  seriousBuyers: 7,
+  repeatAgents: 7,
+  firstHourOpinions: 17,
+  method:
+    'Verified Premarket production data, HPH weekly report method. Excludes test, demo and pre-launch campaigns, opinions flagged as tests, and suspected link-scanner views. Price opinions are anonymous buyer sentiment, not a valuation. No sales outcomes are implied.',
+});
+
+const n0 = (n) => new Intl.NumberFormat('en-AU').format(n);
+
+/** The case study as displayed: every derived figure is computed from the aggregates, never typed in. */
+export function caseStudyView(cs = HPH_CASE_STUDY) {
+  const oneIn = Math.round(cs.views / cs.priceOpinions); // 2,238 ÷ 147 = 15.2 → "1 in 15"
+  return {
+    label: cs.label,
+    method: cs.method,
+    stats: [
+      { key: 'campaigns', value: n0(cs.campaigns), label: 'campaigns' },
+      { key: 'agents', value: n0(cs.agents), label: 'agents' },
+      { key: 'views', value: n0(cs.views), label: 'property views', note: 'suspected link scanners excluded' },
+      { key: 'opinions', value: n0(cs.priceOpinions), label: 'buyer price opinions' },
+      { key: 'serious', value: n0(cs.seriousBuyers), label: 'serious (registered) buyers' },
+    ],
+    highlights: [
+      { key: 'repeat', value: `${cs.repeatAgents} of ${cs.agents}`, label: 'agents ran more than one campaign' },
+      { key: 'conversion', value: `1 in ${oneIn}`, label: 'views became a price opinion' },
+      { key: 'speed', value: n0(cs.firstHourOpinions), label: 'opinions in the first hour of buyer traffic on one campaign' },
+    ],
+  };
 }
 
 /* ───────────── key dates ───────────── */
@@ -280,7 +453,7 @@ export const STATUS_COPY = Object.freeze({
   invited: {
     tone: 'success',
     title: 'Your Your Day workspace is ready',
-    body: 'Premarket has already set up your details, branding and sponsored campaign entitlement. Accept the participation terms to activate it.',
+    body: 'Premarket has already set up your details and the Your Day branding. Accept the participation terms to activate your workspace, then send us your property links from your dashboard.',
     cta: { href: `/${YOURDAY.slug}/activate`, label: 'Activate my workspace' },
   },
   applied: {
@@ -292,13 +465,13 @@ export const STATUS_COPY = Object.freeze({
   approved: {
     tone: 'success',
     title: 'You’re approved for Your Day',
-    body: 'Your next step is to reserve your sponsored place and create your campaign. Both happen from your Your Day dashboard.',
+    body: 'Your next step is to send us your property links from your Your Day dashboard. Premarket builds each campaign for you. A sponsored place is used only when Premarket confirms an eligible property.',
     cta: { href: AGENT_DASHBOARD_PATH, label: 'Go to my Your Day dashboard' },
   },
   waitlisted: {
     tone: 'neutral',
     title: 'You’re on the waitlist',
-    body: 'Sponsored places are limited, and none is available for you right now. If a place becomes available, we’ll be in touch.',
+    body: `All ${YOURDAY.sponsorship.cap} sponsored places are allocated right now. If a place becomes available, we’ll be in touch.`,
   },
   declined: {
     tone: 'neutral',

@@ -9,7 +9,8 @@
  *   3. Profile photo: optional, skipped automatically when the account already has one, and never blocks activation.
  *   4. Accept the participation terms (which disclose leadership reporting).
  *   5. The ready-to-use Your Day dashboard.
- * Everything else (name, email, office, country, eligibility, branding, entitlement) was prepared by Premarket.
+ * Everything else (name, email, office, country, eligibility, branding) was prepared by Premarket. Activation never
+ * uses a sponsored place: places are used only when Premarket confirms a property the agent submits afterwards.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -154,7 +155,8 @@ export default function ActivationFlow() {
               </h1>
               <p className="mt-4 leading-relaxed text-white/80">
                 Premarket has prepared everything: your details{inv?.officeName ? ` (${inv.officeName})` : ''}, the Harcourts Your Day
-                branding, your campaign templates and your sponsored campaign ({view.value} value, {view.payable} to pay).
+                branding and your workspace. Once you&rsquo;re in, send us your property links and Premarket builds each
+                sponsored campaign for you ({view.value} value each, {view.payable} to pay).
               </p>
               <ol className="mt-7 grid grid-cols-4 gap-2 border-t border-white/15 pt-5 text-xs" aria-label="Activation steps">
                 {STEPS.map((s, i) => (
@@ -404,11 +406,11 @@ function TermsStep({ token, view, participant, onActivated }) {
       <dl className="grid gap-4 rounded-2xl bg-slate-50 p-5 text-sm sm:grid-cols-2">
         {participant.declaredOffice?.name && <div><dt className="text-slate-600">Harcourts office</dt><dd className="mt-0.5 font-semibold text-slate-900">{participant.declaredOffice.name}</dd></div>}
         {country && <div><dt className="text-slate-600">Country</dt><dd className="mt-0.5 font-semibold text-slate-900">{country}</dd></div>}
-        <div><dt className="text-slate-600">Sponsored campaign</dt><dd className="mt-0.5 font-semibold text-slate-900">{view.value} value, {view.payable} to pay</dd></div>
+        <div><dt className="text-slate-600">Each sponsored campaign</dt><dd className="mt-0.5 font-semibold text-slate-900">{view.value} value, {view.payable} to pay</dd></div>
         <div><dt className="text-slate-600">Branding</dt><dd className="mt-0.5 font-semibold text-slate-900">Harcourts Your Day, set up by Premarket</dd></div>
       </dl>
       <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700 marker:text-slate-400">
-        <li>Your sponsored campaign is reserved for you when you activate, while places remain (otherwise you join the waitlist). Nothing converts to a paid campaign.</li>
+        <li>Activating doesn’t use a sponsored place. After activation, you submit your property links from your Your Day dashboard; each eligible property uses one place when Premarket confirms it, while places remain. Nothing converts to a paid campaign.</li>
         <li>{LEADERSHIP_REPORTING_SUMMARY}</li>
       </ul>
       <label className="flex cursor-pointer gap-3 text-[15px] leading-relaxed text-slate-800">

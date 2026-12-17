@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ChevronRight, LayoutDashboard, ClipboardList, Ticket, Home, Crown, Mail, History, Settings, UserPlus, Palette,
+  ChevronRight, LayoutDashboard, ClipboardList, Ticket, Home, Crown, Mail, History, Settings, UserPlus, Palette, Inbox, GraduationCap, Building2,
 } from 'lucide-react';
 import { EVENTS } from '../../../../utils/events/yourday';
 import { eventApi, fixtureApi } from '../api';
@@ -18,13 +18,19 @@ import AuditTab from './tabs/AuditTab';
 import SettingsTab from './tabs/SettingsTab';
 import RosterTab from './tabs/RosterTab';
 import BrandingTab from './tabs/BrandingTab';
+import SubmissionsTab from './tabs/SubmissionsTab';
+import CoachingTab from './tabs/CoachingTab';
+import OfficesTab from './tabs/OfficesTab';
 
 export const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'submissions', label: 'Property submissions', icon: Inbox },
   { key: 'roster', label: 'Roster', icon: UserPlus },
   { key: 'applications', label: 'Applications', icon: ClipboardList },
   { key: 'allocations', label: 'Allocations', icon: Ticket },
   { key: 'campaigns', label: 'Campaigns', icon: Home },
+  { key: 'offices', label: 'Offices', icon: Building2 },
+  { key: 'coaching', label: 'Coaching', icon: GraduationCap },
   { key: 'leadership', label: 'Leadership access', icon: Crown },
   { key: 'branding', label: 'Branding', icon: Palette },
   { key: 'emails', label: 'Emails', icon: Mail },
@@ -37,23 +43,28 @@ export const TABS = [
  * gates the shell). `fixture` is a synthetic data set for design review on staging (?fixture=1): reads come from it and
  * writes change nothing.
  */
-export default function EventConsole({ eventId, fixture = null, initialTab = 'overview', initialStatus = '' }) {
+export default function EventConsole({ eventId, fixture = null, initialTab = 'overview', initialStatus = '', initialSubmission = '' }) {
   const api = useMemo(() => (fixture ? fixtureApi(fixture) : eventApi(eventId)), [fixture, eventId]);
   const [tab, setTab] = useState(TABS.some((t) => t.key === initialTab) ? initialTab : 'overview');
   const [appStatus, setAppStatus] = useState(initialStatus);
+  // A submission id opens its review directly (only on the submissions tab; ids are validated by the server).
+  const [openSubmission, setOpenSubmission] = useState(initialTab === 'submissions' && /^[A-Za-z0-9_-]{1,128}$/.test(initialSubmission) ? initialSubmission : '');
   const summary = useLoad(() => api.summary(), [api]);
   const reloadSummary = useCallback(() => summary.reload(), [summary]);
   const def = EVENTS[eventId];
   const name = summary.data?.event?.name || def?.name || eventId;
   const query = fixture ? '?fixture=1' : '';
 
-  const goTo = (key, status = '') => {
+  // `param` is the status filter for Applications, or a submission id to open on Property submissions.
+  const goTo = (key, param = '') => {
     setTab(key);
-    if (key === 'applications') setAppStatus(status);
+    if (key === 'applications') setAppStatus(param);
+    setOpenSubmission(key === 'submissions' ? param : '');
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('tab', key);
-      if (key === 'applications' && status) url.searchParams.set('status', status); else url.searchParams.delete('status');
+      if (key === 'applications' && param) url.searchParams.set('status', param); else url.searchParams.delete('status');
+      if (key === 'submissions' && param) url.searchParams.set('submission', param); else url.searchParams.delete('submission');
       window.history.replaceState(null, '', url);
     }
   };
@@ -109,6 +120,9 @@ export default function EventConsole({ eventId, fixture = null, initialTab = 'ov
       ) : !summary.data ? <Loading /> : (
         <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
           {tab === 'overview' && <OverviewTab {...shared} />}
+          {tab === 'submissions' && <SubmissionsTab key={openSubmission || 'queue'} {...shared} initialSubmission={openSubmission} />}
+          {tab === 'offices' && <OfficesTab {...shared} />}
+          {tab === 'coaching' && <CoachingTab {...shared} />}
           {tab === 'roster' && <RosterTab {...shared} />}
           {tab === 'branding' && <BrandingTab {...shared} />}
           {tab === 'applications' && <ApplicationsTab key={appStatus} {...shared} initialStatus={appStatus} />}

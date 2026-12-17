@@ -9,7 +9,10 @@
  *                                            reads and writes this ONE document in its transaction, so the cap is
  *                                            enforced in strict order (two requests can never both take the last place)
  *   eventParticipants/{eventId}_{uid}        one application / participation record per agent per event
- *   sponsorshipAllocations/{eventId}_{uid}_{n}  per-agent slot n (n <= perAgentLimit); the deterministic id is the lock
+ *   eventSubmissions/{submissionId}          one property submitted (by the agent, or for them) for a managed campaign
+ *   eventSubmissionKeys/{eventId}_{hash}     duplicate lock: one open submission per listing (created with it)
+ *   sponsorshipAllocations/{eventId}_sub_{submissionId}  at most one place per submission; the deterministic id is the lock
+ *                                            (legacy `{eventId}_{uid}_{n}` slot ids are still read where they exist)
  *   eventCampaigns/{propertyId}              THE trusted event attribution, written in the same transaction as the
  *                                            campaign and its excluded billing record
  *   eventLeadershipGrants/{eventId}_{uid}    who may see the event leadership dashboard, and for which countries
@@ -34,11 +37,14 @@ export const COLL = Object.freeze({
   audit: 'eventAudit',
   invitations: 'eventInvitations', // {sha256(token)}: activation links from the roster import (hash only, never the link)
   throttle: 'eventAuthThrottle', // {sha256(kind + key)}: request counts for the public password-recovery route
+  submissions: 'eventSubmissions',
+  submissionKeys: 'eventSubmissionKeys',
 });
 
 export const EVENT_STATUSES = Object.freeze(['draft', 'preview', 'open', 'paused', 'closed', 'archived']);
 // 'invited' = prepared by Premarket from an authorised Harcourts roster: eligible and pre-approved, waiting for the
-// agent to activate (accept the terms). A place is reserved at activation, never at import.
+// agent to activate (accept the terms). No place is reserved for a participant: places belong to property submissions.
+// 'waitlisted' is kept only for records made before the managed-submission model (submissions are waitlisted instead).
 export const PARTICIPANT_STATUSES = Object.freeze(['invited', 'applied', 'approved', 'waitlisted', 'declined', 'withdrawn', 'removed']);
 export const ALLOCATION_STATUSES = Object.freeze(['reserved', 'redeemed', 'expired', 'released', 'revoked']);
 
@@ -52,7 +58,10 @@ export class EventError extends Error {
 }
 
 export const participantDocId = (eventId, uid) => `${eventId}_${uid}`;
+/** Legacy per-agent slot id (records made before the managed-submission model). */
 export const allocationDocId = (eventId, uid, n) => `${eventId}_${uid}_${n}`;
+/** The ONE allocation a property submission can ever have. */
+export const submissionAllocationId = (eventId, submissionId) => `${eventId}_sub_${submissionId}`;
 export const grantDocId = (eventId, uid) => `${eventId}_${uid}`;
 
 /** The static definition (copy, defaults) of a known event, or a 404. Unknown ids are never echoed back. */
@@ -86,7 +95,8 @@ export function effectiveConfig(def, runtime = null) {
     valueAmount: def.sponsorship.valueAmount,
     valueCurrency: def.sponsorship.valueCurrency,
     payableAmount: 0,
-    perAgentLimit: clampInt(s.perAgentLimit, 1, 5, def.sponsorship.perAgentLimit),
+    // null = no per-agent limit (the default). A Premarket admin may set 1–100.
+    perAgentLimit: s.perAgentLimit === null ? null : clampInt(s.perAgentLimit, 1, 100, def.sponsorship.perAgentLimit ?? null),
     reservationTtlHours: clampInt(s.reservationTtlHours, 1, 24 * 30, def.sponsorship.reservationTtlHours),
     requiresApproval: s.requiresApproval !== false,
   };
@@ -114,19 +124,36 @@ export function effectiveConfig(def, runtime = null) {
     dates: def.dates,
     termsVersion: def.termsVersion,
     namedReportingTermsVersions: Array.isArray(def.namedReportingTermsVersions) ? [...def.namedReportingTermsVersions] : [],
+    submissions: { ...(def.submissions || { maxPerAgentPerDay: 20, maxOpenPerAgent: 50 }) },
+    support: def.support || null,
+    // Weekly coaching (admin-managed; validated when written, re-checked by coachingView before display).
+    coaching: {
+      webinars: Array.isArray(r.coaching?.webinars) ? r.coaching.webinars.filter((w) => w && typeof w === 'object') : [],
+      resources: Array.isArray(r.coaching?.resources) ? r.coaching.resources.filter((x) => x && typeof x === 'object') : [],
+    },
   };
 }
 
+/**
+ * Event email types (each one OFF until a Premarket admin switches it on). `campaignActivated` is the campaign-ready
+ * email (links, QR, CRM wording, coaching); `infoRequested` tells the agent Premarket needs more information about a
+ * submitted property; `allocationConfirmed` tells them a sponsored place is held for a property.
+ */
 export const EVENT_EMAIL_TYPES = Object.freeze([
   'activationInvitation', 'applicationReceived', 'applicationApproved', 'allocationConfirmed', 'reservationExpiring', 'campaignActivated',
+  'infoRequested',
 ]);
 
 /**
- * How many sponsored campaigns this participant may hold: their own entitlement when Premarket set one (e.g. from the
- * Harcourts roster import, 1–5), otherwise the event's per-agent limit. The 100-place cap is separate and absolute.
+ * How many sponsored places this participant may hold at once, or null for no limit (the default). Their own
+ * entitlement when Premarket set one (e.g. from the Harcourts roster import, 1–100), otherwise the event's per-agent
+ * limit. The 100-place cap is separate and absolute.
  */
 export function participantLimit(part, config) {
-  return clampInt(part?.entitlement, 1, 5, config.sponsorship.perAgentLimit);
+  const own = Number(part?.entitlement);
+  if (Number.isInteger(own) && own >= 1 && own <= 100) return own;
+  const ev = config.sponsorship.perAgentLimit;
+  return Number.isInteger(ev) && ev >= 1 ? ev : null;
 }
 
 export async function loadEvent(db, eventId) {
@@ -151,6 +178,15 @@ export function publicEventView(config, summary = null) {
       perAgentLimit: config.sponsorship.perAgentLimit,
     },
     placesRemaining: summary ? Math.max(0, summary.remaining) : null,
+    // The authoritative combined (AU + NZ) availability from the place ledger: live reservations and redeemed
+    // campaigns both count as allocated. `openNow` = places that can be claimed right now (batch opening).
+    availability: summary ? {
+      cap,
+      reserved: summary.reserved,
+      redeemed: summary.redeemed,
+      remaining: Math.max(0, cap - summary.reserved - summary.redeemed),
+      openNow: Math.max(0, summary.remaining),
+    } : null,
     datesPlaceholder: config.dates?.placeholder === true,
     dates: { AU: config.dates?.AU || {}, NZ: config.dates?.NZ || {} },
   };
@@ -176,7 +212,9 @@ export const toIso = (t) => { const ms = toMs(t); return ms == null ? null : new
 
 /** Turns any error into a JSON response body + status, never leaking internals. */
 export function errorResponse(err) {
-  if (err instanceof EventError) return { body: { error: err.message, reason: err.reason || null }, status: err.status };
+  if (err instanceof EventError) {
+    return { body: { error: err.message, reason: err.reason || null, ...(Array.isArray(err.blockers) ? { blockers: err.blockers } : {}) }, status: err.status };
+  }
   console.error('Event route error:', err);
   return { body: { error: 'Something went wrong. Please try again.' }, status: 500 };
 }

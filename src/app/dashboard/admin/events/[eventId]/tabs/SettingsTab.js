@@ -14,9 +14,12 @@ const DOMAIN = /^(?=.{3,253}$)([a-z0-9-]+\.)+[a-z0-9-]{2,}$/;
 function fromEvent(event) {
   const s = event?.sponsorship || {};
   const e = event?.eligibility || {};
+  const limited = Number.isInteger(s.perAgentLimit);
   return {
     availableNow: s.availableNow ?? '',
-    perAgentLimit: s.perAgentLimit ?? '',
+    // Campaigns per agent: no limit by default (null); a superadmin may set 1–100.
+    perAgentLimited: limited,
+    perAgentLimit: limited ? s.perAgentLimit : '',
     reservationTtlHours: s.reservationTtlHours ?? '',
     requiresApproval: !!s.requiresApproval,
     emailDomains: (e.emailDomains || []).join(', '),
@@ -34,7 +37,7 @@ export function validateSettings(form, cap) {
     return null;
   };
   errors.availableNow = whole(form.availableNow, { min: 0, max: Number.isFinite(cap) ? cap : Infinity });
-  errors.perAgentLimit = whole(form.perAgentLimit, { min: 1 });
+  errors.perAgentLimit = form.perAgentLimited ? whole(form.perAgentLimit, { min: 1, max: 100 }) : null;
   errors.reservationTtlHours = whole(form.reservationTtlHours, { min: 1, max: 720 });
   const bad = parseDomains(form.emailDomains).filter((d) => !DOMAIN.test(d));
   errors.emailDomains = bad.length ? `Not a valid domain: ${bad.join(', ')}` : null;
@@ -47,7 +50,7 @@ export function settingsPatch(form) {
   return {
     sponsorship: {
       availableNow: Number(form.availableNow),
-      perAgentLimit: Number(form.perAgentLimit),
+      perAgentLimit: form.perAgentLimited ? Number(form.perAgentLimit) : null,
       reservationTtlHours: Number(form.reservationTtlHours),
       requiresApproval: !!form.requiresApproval,
     },
@@ -98,9 +101,30 @@ export default function SettingsTab({ api, summary, onChanged }) {
       <Panel title="Sponsorship" description={`The cap is ${fmtInt(cap)} places. Changes apply to new reservations; existing reservations and campaigns are not changed.`}>
         <div className="grid sm:grid-cols-2 gap-6">
           <Field id="availableNow" name="Available now" hint={`Places released so far (0 to ${fmtInt(cap)}).`} error={err('availableNow')}>{num('availableNow', { min: 0, max: cap })}</Field>
-          <Field id="reservationTtlHours" name="Reservation lasts (hours)" hint="An unused reservation expires after this long." error={err('reservationTtlHours')}>{num('reservationTtlHours', { min: 1, max: 720 })}</Field>
-          <Field id="perAgentLimit" name="Per-agent limit" hint="Sponsored campaigns each agent may create." error={err('perAgentLimit')}>{num('perAgentLimit', { min: 1 })}</Field>
+          <Field id="reservationTtlHours" name="Reservation lasts (hours)" hint="A place held for a property is released if its campaign isn’t created within this time." error={err('reservationTtlHours')}>{num('reservationTtlHours', { min: 1, max: 720 })}</Field>
         </div>
+        <fieldset className="mt-6 pt-5 border-t border-slate-100">
+          <legend className="block text-sm font-medium text-slate-900">Campaigns per agent</legend>
+          <p id="perAgentLimit-hint" className="text-xs text-slate-500 mt-0.5">How many sponsored campaigns one agent may have. By default there is no limit: the {fmtInt(cap)} places are the only cap.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-800">
+            <label className="inline-flex items-center gap-2">
+              <input type="radio" name="perAgentLimitMode" checked={!form.perAgentLimited} onChange={() => setForm((f) => ({ ...f, perAgentLimited: false }))} disabled={pending === 'settings'} className="accent-orange-500" />
+              No limit
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input type="radio" name="perAgentLimitMode" checked={form.perAgentLimited} onChange={() => setForm((f) => ({ ...f, perAgentLimited: true }))} disabled={pending === 'settings'} className="accent-orange-500" />
+              Limit to
+            </label>
+            {form.perAgentLimited && (
+              <span className="inline-flex items-center gap-2">
+                <label htmlFor="perAgentLimit" className="sr-only">Campaigns per agent (1 to 100)</label>
+                {num('perAgentLimit', { min: 1, max: 100 })}
+                <span aria-hidden="true" className="text-xs text-slate-500">per agent (1 to 100)</span>
+              </span>
+            )}
+          </div>
+          {err('perAgentLimit') && <p className="mt-1 text-xs text-red-600" role="alert">{err('perAgentLimit')}</p>}
+        </fieldset>
         <div className="mt-6 pt-5 border-t border-slate-100">
           <Toggle label="Applications need approval" description="When off, eligible agents are approved as soon as they apply." checked={form.requiresApproval} onChange={(v) => setForm((f) => ({ ...f, requiresApproval: v }))} disabled={pending === 'settings'} />
         </div>

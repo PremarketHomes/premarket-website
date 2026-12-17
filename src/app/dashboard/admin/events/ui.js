@@ -48,6 +48,11 @@ const PILL = {
   live: 'bg-emerald-50 text-emerald-700', hidden: 'bg-slate-100 text-slate-600', archived: 'bg-slate-100 text-slate-500', sold: 'bg-orange-50 text-orange-700',
   // grants / invitations
   active: 'bg-emerald-50 text-emerald-700', pending: 'bg-amber-50 text-amber-700', used: 'bg-emerald-50 text-emerald-700',
+  // property submissions (reserved, waitlisted, withdrawn and archived as above)
+  received: 'bg-slate-100 text-slate-700', importing: 'bg-sky-50 text-sky-700', review: 'bg-blue-50 text-blue-700', needs_info: 'bg-amber-50 text-amber-800',
+  ready: 'bg-emerald-50 text-emerald-700', rejected: 'bg-red-50 text-red-700', duplicate: 'bg-slate-100 text-slate-600',
+  // import status
+  running: 'bg-sky-50 text-sky-700', done: 'bg-emerald-50 text-emerald-700', failed: 'bg-red-50 text-red-700', manual: 'bg-amber-50 text-amber-800',
 };
 
 export function Pill({ value, children, className = '' }) {
@@ -128,13 +133,16 @@ export function useLoad(fn, deps) {
 export function useAction(onDone) {
   const toast = useToast();
   const [pending, setPending] = useState(null);
-  const run = useCallback(async (key, fn, successMessage) => {
+  // `onResult(out)` (optional) receives the server's response before the refresh; `successMessage` may be a function of
+  // it (for outcomes that depend on the server, such as "reserved" or "waitlisted").
+  const run = useCallback(async (key, fn, successMessage, onResult) => {
     setPending(key);
     try {
       const out = await fn();
       if (out?.fixture) toast.info('Fixture preview: nothing was saved.');
-      else toast.success(successMessage || 'Saved.');
-      await onDone?.();
+      else toast.success((typeof successMessage === 'function' ? successMessage(out) : successMessage) || 'Saved.');
+      onResult?.(out);
+      await onDone?.(out);
       return true;
     } catch (err) {
       toast.error(err?.message || 'Something went wrong.');
@@ -189,8 +197,11 @@ export function ConfirmAction({ open, title, message, confirmLabel = 'Confirm', 
   );
 }
 
-/** Small table helper with the admin look. */
-export function Table({ cols, rows, rowKey, empty = 'Nothing to show.', minWidth = 720, rowClass }) {
+/**
+ * Small table helper with the admin look. `onRowClick` makes the whole row clickable for pointer users; keyboard and
+ * screen-reader users use the row's own button (each clickable table renders one), so the row itself takes no focus.
+ */
+export function Table({ cols, rows, rowKey, empty = 'Nothing to show.', minWidth = 720, rowClass, onRowClick, footer }) {
   if (!rows?.length) return <Empty>{empty}</Empty>;
   return (
     <div className="overflow-x-auto -mx-5">
@@ -204,13 +215,26 @@ export function Table({ cols, rows, rowKey, empty = 'Nothing to show.', minWidth
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={rowKey(r)} className={`border-b border-slate-100 last:border-b-0 align-top ${rowClass ? rowClass(r) : ''}`}>
+            <tr
+              key={rowKey(r)}
+              onClick={onRowClick ? (e) => { if (!e.target.closest('button, a, input, select, textarea, label')) onRowClick(r); } : undefined}
+              className={`border-b border-slate-100 last:border-b-0 align-top ${onRowClick ? 'cursor-pointer hover:bg-slate-50/80' : ''} ${rowClass ? rowClass(r) : ''}`}
+            >
               {cols.map((c) => (
                 <td key={c.key} className={`px-3 first:pl-5 last:pr-5 py-3 ${c.align === 'right' ? 'text-right tabular-nums' : ''} ${c.className || ''}`}>{c.render ? c.render(r) : r[c.key]}</td>
               ))}
             </tr>
           ))}
         </tbody>
+        {footer && (
+          <tfoot>
+            <tr className="border-t-2 border-slate-200 bg-slate-50/70 font-semibold text-slate-900">
+              {cols.map((c) => (
+                <td key={c.key} className={`px-3 first:pl-5 last:pr-5 py-3 ${c.align === 'right' ? 'text-right tabular-nums' : ''}`}>{footer[c.key] ?? ''}</td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );

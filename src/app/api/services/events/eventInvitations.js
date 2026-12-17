@@ -26,7 +26,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import {
   COLL, EventError, eventDefinition, loadEvent, participantDocId, auditEntry,
 } from './eventStore';
-import { officeKeyFor, tryReserveOrWaitlist, participantView } from './eventParticipants';
+import { officeKeyFor, participantView } from './eventParticipants';
 import { validateRosterRow, MAX_ROSTER_ROWS } from '../../../utils/events/roster';
 import { PLACEHOLDER_AVATAR_URL } from '../../../utils/avatar';
 import { publicOrigin } from './eventOrigin';
@@ -144,14 +144,14 @@ export async function activateParticipation(db, { eventId, uid, token = null, ac
     if (!partSnap.exists) throw new EventError('There’s no Your Day invitation for this account. Check you’re signed in with the email your invitation was sent to.', 404, 'not-invited');
     const p = partSnap.data();
     if (p.status !== 'invited') return false; // already activated (or decided by Premarket): nothing to do
-    // Activation (accepting the terms) is possible whenever the event is visible; a place is reserved only while it's open.
+    // Activation (accepting the terms) is possible whenever the event is visible. It never takes a sponsored place.
     if (['draft', 'closed', 'archived'].includes(config.status)) throw new EventError('Your Day activation isn’t open right now. Please check back soon.', 409, 'event-closed');
     tx.update(partRef, {
       status: 'approved',
       termsVersion: def.termsVersion,
       termsAcceptedAtMs: nowMs,
       appliedAt: FieldValue.serverTimestamp(),
-      appliedAtMs: nowMs, // waitlist order is activation order
+      appliedAtMs: nowMs,
       activatedAtMs: nowMs,
       decidedAtMs: nowMs,
       decidedBy: 'roster',
@@ -169,11 +169,9 @@ export async function activateParticipation(db, { eventId, uid, token = null, ac
     await ref.get().then((s) => (s.exists && s.data().uid === uid ? ref.update({ activatedAtMs: nowMs }) : null)).catch(() => {});
   }
 
-  let allocation = null;
-  // The ordinary ledger: a place if one is free, the waitlist if none, nothing (reserve later) if the event is paused.
-  if (changed) allocation = await tryReserveOrWaitlist(db, { eventId, uid, actorUid: 'roster', actorRole: 'system', nowMs });
+  // Activation never reserves a place: sponsored places belong to property submissions (see eventLedger.js).
   const part = (await partRef.get()).data();
-  return { participant: participantView(part), activated: changed, allocation };
+  return { participant: participantView(part), activated: changed, allocation: null };
 }
 
 /* ───────────────────────────── roster import ───────────────────────────── */

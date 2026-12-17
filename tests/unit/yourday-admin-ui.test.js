@@ -21,7 +21,8 @@ const { default: ApplicationsTab, ACTIONS_FOR } = await import('../../src/app/da
 const { default: AllocationsTab } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/AllocationsTab');
 const { default: CampaignsTab, billingLabel } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/CampaignsTab');
 const { default: LeadershipAccessTab } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/LeadershipAccessTab');
-const { settingsPatch, validateSettings, parseDomains } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/SettingsTab');
+const { default: SettingsTab, settingsPatch, validateSettings, parseDomains } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/SettingsTab');
+const { TABS } = await import('../../src/app/dashboard/admin/events/[eventId]/EventConsole');
 const { formatMoney } = await import('../../src/app/utils/events/yourday');
 
 afterEach(() => cleanup());
@@ -109,8 +110,36 @@ describe('admin fixture matches the API contract', () => {
     expect(Object.keys(SHAPES.patch.sponsorship)).not.toContain('perOfficeLimit');
   });
 
+  // Keys the managed-submissions server work added (server notes, 17 Dec 2026) that the Admin section of
+  // api-contract.md may not list yet: stripped only while the document doesn't have them, so the check stays exact.
+  function documentedOnly(name, value) {
+    const v = JSON.parse(JSON.stringify(value));
+    if (name === 'summary') ['availability', 'submissions'].forEach((k) => { if (!(k in SHAPES.summary)) delete v[k]; });
+    if (name === 'allocations') {
+      const doc = SHAPES.allocations.allocations[0];
+      v.allocations.forEach((a) => ['submissionId', 'country'].forEach((k) => { if (!(k in doc)) delete a[k]; }));
+    }
+    return v;
+  }
+
   it.each(['summary', 'participants', 'allocations', 'campaigns', 'audit', 'outbox'])('%s has exactly the contract keys', (name) => {
-    assertKeys(SHAPES[name], fx[name], name);
+    assertKeys(SHAPES[name], documentedOnly(name, fx[name]), name);
+  });
+
+  it('the managed-model additions are present: availability (AU + NZ combined) and the submission behind each place', () => {
+    const { summary, allocations, submissions } = fx;
+    const c = summary.counters;
+    expect(summary.availability).toEqual({ cap: c.cap, reserved: c.reserved, redeemed: c.redeemed, remaining: c.remaining, openNow: Math.max(0, c.availableNow - c.reserved - c.redeemed) });
+    const ids = new Set(submissions.submissions.map((s) => s.id));
+    allocations.allocations.forEach((a) => {
+      expect(ids.has(a.submissionId)).toBe(true);
+      expect(['AU', 'NZ']).toContain(a.country);
+    });
+    expect(summary.event.sponsorship.perAgentLimit).toBeNull();
+    expect(summary.event.notifications).toHaveProperty('infoRequested', false);
+    // Submission counts as the server's summary gives them.
+    expect(summary.submissions.total).toBe(submissions.submissions.length);
+    expect(summary.submissions.byStatus).toEqual(submissions.counts);
   });
 
   it('leadership grants have exactly the contract keys', () => {
@@ -154,22 +183,40 @@ describe('request bodies match the contract', () => {
     const allowed = quoted(line(/POST \/api\/admin\/events\/yourday-2027\/participants\/\{uid\}` takes `[^`]+`/));
     expect(allowed).toEqual(['approve', 'decline', 'waitlist', 'remove']);
     Object.values(ACTIONS_FOR).flat().forEach((a) => expect(allowed).toContain(a));
+    // Agents are no longer waitlisted (properties are): the console never offers it.
+    expect(Object.values(ACTIONS_FOR).flat()).not.toContain('waitlist');
   });
 
-  it('settings PATCH sends only documented sponsorship and eligibility keys', () => {
-    const body = settingsPatch({ availableNow: '40', perAgentLimit: '1', reservationTtlHours: '72', requiresApproval: true, emailDomains: 'a.example, @B.example', autoApproveVerified: false });
+  it('settings PATCH sends only documented sponsorship and eligibility keys; "No limit" sends perAgentLimit null', () => {
+    const body = settingsPatch({ availableNow: '40', perAgentLimited: false, perAgentLimit: '', reservationTtlHours: '72', requiresApproval: true, emailDomains: 'a.example, @B.example', autoApproveVerified: false });
     expect(Object.keys(body).every((k) => k in SHAPES.patch)).toBe(true);
     Object.keys(body.sponsorship).forEach((k) => expect(Object.keys(SHAPES.patch.sponsorship)).toContain(k));
     Object.keys(body.eligibility).forEach((k) => expect(Object.keys(SHAPES.patch.eligibility)).toContain(k));
     expect(body.eligibility.emailDomains).toEqual(['a.example', 'b.example']);
-    expect(body.sponsorship).toEqual({ availableNow: 40, perAgentLimit: 1, reservationTtlHours: 72, requiresApproval: true });
+    expect(body.sponsorship).toEqual({ availableNow: 40, perAgentLimit: null, reservationTtlHours: 72, requiresApproval: true });
+    expect(settingsPatch({ availableNow: '40', perAgentLimited: true, perAgentLimit: '5', reservationTtlHours: '72', emailDomains: '' }).sponsorship.perAgentLimit).toBe(5);
   });
 
-  it('validates settings before sending', () => {
-    expect(validateSettings({ availableNow: '101', perAgentLimit: '0', reservationTtlHours: '1.5', emailDomains: 'ok.example, not a domain' }, 100))
+  it('validates settings before sending (a per-agent limit, when set, is 1 to 100)', () => {
+    expect(validateSettings({ availableNow: '101', perAgentLimited: true, perAgentLimit: '0', reservationTtlHours: '1.5', emailDomains: 'ok.example, not a domain' }, 100))
       .toEqual({ availableNow: 'Must be at most 100.', perAgentLimit: 'Must be at least 1.', reservationTtlHours: 'Enter a whole number.', emailDomains: 'Not a valid domain: not, a, domain' });
-    expect(validateSettings({ availableNow: '40', perAgentLimit: '1', reservationTtlHours: '72', emailDomains: '' }, 100)).toEqual({});
+    expect(validateSettings({ availableNow: '40', perAgentLimited: true, perAgentLimit: '101', reservationTtlHours: '72', emailDomains: '' }, 100)).toEqual({ perAgentLimit: 'Must be at most 100.' });
+    expect(validateSettings({ availableNow: '40', perAgentLimited: false, perAgentLimit: '', reservationTtlHours: '72', emailDomains: '' }, 100)).toEqual({});
+    expect(validateSettings({ availableNow: '40', perAgentLimited: true, perAgentLimit: '1', reservationTtlHours: '72', emailDomains: '' }, 100)).toEqual({});
     expect(parseDomains(' A.example;b.example\n@a.example ')).toEqual(['a.example', 'b.example']);
+  });
+
+  it('the Settings tab shows "No limit" by default and sends null', async () => {
+    const fx = adminFixture();
+    const api = { patch: vi.fn(async () => ({})) };
+    render(withToasts(createElement(SettingsTab, { api, summary: fx.summary, onChanged: vi.fn() })));
+    const noLimit = screen.getByLabelText('No limit');
+    expect(noLimit.checked).toBe(true);
+    fireEvent.click(screen.getByLabelText('Limit to'));
+    fireEvent.change(screen.getByLabelText('Campaigns per agent (1 to 100)'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save settings/ }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    expect(api.patch.mock.calls[0][0].sponsorship.perAgentLimit).toBe(3);
   });
 
   it('the API client calls the documented routes, and surfaces the server error message', async () => {
@@ -258,35 +305,83 @@ describe('event console writes', () => {
     const api = { participants: vi.fn(async (s) => ({ participants: fx.participants.participants.filter((p) => !s || p.status === s) })), decide: vi.fn() };
     render(withToasts(createElement(ApplicationsTab, { api, onChanged: vi.fn() })));
     await waitFor(() => expect(api.participants).toHaveBeenCalledWith(''));
-    fireEvent.click(screen.getByRole('button', { name: 'Waitlisted' }));
-    await waitFor(() => expect(api.participants).toHaveBeenLastCalledWith('waitlisted'));
-    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
+    // Agents are no longer waitlisted: there is no such filter.
+    expect(screen.queryByRole('button', { name: 'Waitlisted' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Declined' }));
+    await waitFor(() => expect(api.participants).toHaveBeenLastCalledWith('declined'));
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
+    expect(screen.getByText(/does not reserve a place/)).toBeTruthy();
   });
 
-  it('Release and Reassign send the documented bodies; Reassign needs an agent first', async () => {
+  it('approving an agent says it does not reserve a place', async () => {
+    const fx = adminFixture();
+    const api = { participants: vi.fn(async () => fx.participants), decide: vi.fn(async () => ({})) };
+    render(withToasts(createElement(ApplicationsTab, { api, onChanged: vi.fn() })));
+    const firstRow = await waitFor(() => screen.getAllByRole('row')[1]);
+    expect(within(firstRow).queryByRole('button', { name: 'Waitlist' })).toBeNull();
+    fireEvent.click(within(firstRow).getByRole('button', { name: 'Approve' }));
+    expect(screen.getByText(/Approval does not reserve a sponsored place/)).toBeTruthy();
+  });
+
+  it('places belong to properties: Release and Extend send the documented bodies, and there is no Reserve or Reassign', async () => {
     const fx = adminFixture();
     const ALLOCATIONS = ADMIN.slice(ADMIN.indexOf('/allocations` takes'), ADMIN.indexOf('/campaigns` returns'));
     const docBodies = Object.fromEntries([...ALLOCATIONS.matchAll(/`\{ action: '([a-z]+)', ([^}]+) \}`/g)].map((m) => [m[1], ['action', ...m[2].split(',').map((s) => s.trim())]]));
-    expect(Object.keys(docBodies)).toEqual(['reserve', 'release', 'reassign', 'extend']);
-    const api = { allocations: vi.fn(async () => fx.allocations), participants: vi.fn(async () => fx.participants), allocate: vi.fn(async () => ({})) };
-    render(withToasts(createElement(AllocationsTab, { api, onChanged: vi.fn() })));
+    expect(docBodies).toHaveProperty('release');
+    expect(docBodies).toHaveProperty('extend');
+    const api = { allocations: vi.fn(async () => fx.allocations), submissions: vi.fn(async () => fx.submissions), allocate: vi.fn(async () => ({})) };
+    const goTo = vi.fn();
+    render(withToasts(createElement(AllocationsTab, { api, onChanged: vi.fn(), goTo })));
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Release' }).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: /Reserve for agent/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reassign' })).toBeNull();
+
+    // Each place shows the property it is held for, and opens its submission.
+    const reserved = fx.allocations.allocations.filter((a) => a.status === 'reserved').sort((x, y) => x.expiresAt.localeCompare(y.expiresAt))[0];
+    const sub = fx.submissions.submissions.find((s) => s.id === reserved.submissionId);
+    await waitFor(() => expect(screen.getAllByText(sub.address).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: `Open submission ${sub.id}` }));
+    expect(goTo).toHaveBeenCalledWith('submissions', sub.id);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Release' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Release place' }));
     await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(1));
     const release = api.allocate.mock.calls[0][0];
     expect(Object.keys(release)).toEqual(docBodies.release);
-    expect(release.action).toBe('release');
+    expect(release).toEqual({ action: 'release', allocationId: reserved.id });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Reassign' })[0]);
-    const confirm = screen.getAllByRole('button', { name: 'Reassign' }).at(-1);
-    expect(confirm.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Approved agent'), { target: { value: 'u_sample_01' } });
-    fireEvent.click(confirm);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Extend' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '48 hours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Extend by 48 hours' }));
     await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(2));
-    expect(Object.keys(api.allocate.mock.calls[1][0])).toEqual(docBodies.reassign);
-    expect(api.allocate.mock.calls[1][0].toUid).toBe('u_sample_01');
+    expect(Object.keys(api.allocate.mock.calls[1][0])).toEqual(docBodies.extend);
+    expect(api.allocate.mock.calls[1][0].hours).toBe(48);
+  });
+
+  it('Property submissions is the second tab, after Overview', () => {
+    expect(TABS.slice(0, 2).map((t) => [t.key, t.label])).toEqual([['overview', 'Overview'], ['submissions', 'Property submissions']]);
+    expect(TABS.map((t) => t.key)).toEqual(expect.arrayContaining(['coaching', 'offices']));
+  });
+
+  it('the Overview shows submissions by status and the combined places, with no "one per agent" wording', async () => {
+    const fx = adminFixture();
+    const api = { patch: vi.fn(), submissions: vi.fn(async () => fx.submissions) };
+    // Counts come from the summary when it has them; otherwise from the queue route.
+    const { summary } = fx;
+    const { submissions: _omit, ...withoutCounts } = summary;
+    const first = render(withToasts(createElement(OverviewTab, { api, summary, onChanged: vi.fn(), goTo: vi.fn() })));
+    await waitFor(() => expect(within(first.getByTestId('submission-tiles')).getByText('Campaign ready').nextSibling.textContent).toBe('9'));
+    expect(api.submissions).not.toHaveBeenCalled();
+    first.unmount();
+    const { container } = render(withToasts(createElement(OverviewTab, { api, summary: withoutCounts, onChanged: vi.fn(), goTo: vi.fn() })));
+    await waitFor(() => expect(api.submissions).toHaveBeenCalled());
+    const tiles = await waitFor(() => screen.getByTestId('submission-tiles'));
+    await waitFor(() => expect(within(tiles).getByText('Campaign ready').nextSibling.textContent).toBe('9'));
+    expect(within(tiles).getByText('Place reserved').nextSibling.textContent).toBe('4');
+    expect(within(tiles).getByText('Closed').nextSibling.textContent).toBe('4'); // rejected, duplicate, withdrawn, archived
+    expect(container.textContent).toContain('Australia and New Zealand combined');
+    expect(container.textContent).not.toMatch(/one (campaign |place )?per agent/i);
+    expect(screen.queryByText('Waitlisted (legacy)')).toBeNull();
   });
 
   it('a leadership invite sends email and the chosen countries only', async () => {
