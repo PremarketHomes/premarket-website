@@ -19,6 +19,7 @@ import { namedInReporting } from './eventLeadership';
 import { listAgentSubmissions, campaignLinks, qrImageUrl, agentCoaching } from './eventSubmissions';
 import { publicOrigin } from './eventOrigin';
 import { getOrCreatePropNumbers } from '../shortLinkService';
+import { isPublicStatus } from './eventPresentation';
 
 const isAgentUser = (u) => !!(u?.agent || u?.isAgent || u?.roles?.includes?.('agent'));
 const clean = (v, max) => (typeof v === 'string' ? v.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>{}\\^`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -160,6 +161,22 @@ export async function decideParticipant(db, { eventId, uid, action, note = null,
   return { ...change, allocation: null };
 }
 
+/**
+ * The Premarket dashboard's "Your Day" menu item: shown only to an agent who takes part (two document reads, nothing
+ * about the event itself), and only once the event is public.
+ */
+export async function getMyEventNav(db, { eventId, uid }) {
+  const def = eventDefinition(eventId);
+  const [eventSnap, partSnap] = await Promise.all([
+    db.collection(COLL.events).doc(eventId).get(),
+    db.collection(COLL.participants).doc(participantDocId(eventId, uid)).get(),
+  ]);
+  const config = effectiveConfig(def, eventSnap.exists ? eventSnap.data() : null);
+  const status = partSnap.exists ? partSnap.data().status : null;
+  const takesPart = ['invited', 'applied', 'approved', 'waitlisted'].includes(status);
+  return { show: isPublicStatus(config.status) && takesPart };
+}
+
 /** The signed-in agent's own Your Day view (contract: GET /api/events/{id}/me). */
 export async function getMyEventView(db, { eventId, uid, nowMs = Date.now() }) {
   const def = eventDefinition(eventId);
@@ -170,6 +187,9 @@ export async function getMyEventView(db, { eventId, uid, nowMs = Date.now() }) {
   ]);
   const config = effectiveConfig(def, eventSnap.exists ? eventSnap.data() : null);
   const participant = partSnap.exists ? partSnap.data() : null;
+  // During the private presentation ('draft', 'preview') or once archived, the event is invisible to anyone who isn't
+  // already a participant: the same 404 as an unknown event.
+  if (!participant && !isPublicStatus(config.status)) throw new EventError('Not found', 404, 'not-public');
   const allocations = allocSnap.docs.map((d) => allocationView(d.id, d.data())).sort((a, b) => (a.reservedAt || '').localeCompare(b.reservedAt || ''));
   const origin = publicOrigin();
   const approved = participant?.status === 'approved';

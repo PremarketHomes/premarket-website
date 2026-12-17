@@ -42,7 +42,8 @@ export async function createSponsoredCampaign(db, {
   if (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(submissionId)) throw new EventError('Missing submission id', 400, 'invalid');
 
   let fields;
-  try { fields = sanitizePropertyInput(input); } catch (e) {
+  // The country comes from Premarket's reviewed submission (see eventSubmissions.approveSubmission), not the agent.
+  try { fields = sanitizePropertyInput(input, { trustedCountry: true }); } catch (e) {
     if (e instanceof ManagedCampaignError) throw new EventError(e.message, e.status || 400, 'invalid-campaign');
     throw e;
   }

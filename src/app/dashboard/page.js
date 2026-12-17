@@ -132,6 +132,17 @@ function Sidebar({ active, onNavigate, onSignOut, sidebarOpen, setSidebarOpen, u
       .catch(() => {});
     return () => { cancelled = true; };
   }, [userData?.id]);
+  // Your Day: the menu item appears only for an agent who takes part, once the event is public. The server decides
+  // (/me?view=nav); with events switched off nothing is asked at all.
+  const [yourDayNav, setYourDayNav] = useState(false);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_EVENTS_ENABLED !== '1' || !userData?.id || isBso) return undefined;
+    let cancelled = false;
+    rememberForSession(`yourday-nav:${userData.id}`, () => authFetch('/api/events/yourday-2027/me?view=nav').then((r) => (r.ok ? r.json() : null)))
+      .then((b) => { if (!cancelled && b?.show === true) setYourDayNav(true); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [userData?.id, isBso]);
   // A BSO's Dashboard is their campaign workspace (the campaigns they manage), so they get no separate
   // "My Campaigns" link and no User Manual link. Everyone else's navigation is unchanged.
   const navItems = [
@@ -140,8 +151,8 @@ function Sidebar({ active, onNavigate, onSignOut, sidebarOpen, setSidebarOpen, u
     { id: 'archived', label: 'Archive', icon: Archive },
     { id: 'add', label: 'Add Property', icon: Plus, href: isBso ? '/dashboard/add?as=bso' : '/dashboard/add' },
     ...(openHomePilot ? [{ id: 'open-home', label: 'Open Home', icon: QrCode, href: '/dashboard/open-home' }] : []),
-    // Harcourts Your Day 2027 workspace: staging only (the page and its API are 404s without the events flag).
-    ...(process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && !isBso ? [{ id: 'yourday', label: 'Your Day', icon: Ticket, href: '/dashboard/yourday' }] : []),
+    // Harcourts Your Day 2027 workspace: participants only, once the event is public (see yourDayNav above).
+    ...(yourDayNav && !isBso ? [{ id: 'yourday', label: 'Your Day', icon: Ticket, href: '/dashboard/yourday' }] : []),
     ...(isBso ? [] : [{ id: 'user-manual', label: 'User Manual', icon: BookOpen, href: '/dashboard/user-manual' }]),
     // Colleagues in the same verified office can share read-only sight of each
     // other's campaigns. Only offered to office-linked agents.

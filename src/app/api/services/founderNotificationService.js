@@ -68,8 +68,9 @@ export function classifyCharge(charge) {
   if (!charge || charge.testCampaign === true) return null;
   if (PAID_STATUSES.has(charge.status)) return 'paid';
   if (charge.status === 'excluded' && charge.promoCode) return 'complimentary';
-  // A sponsored event campaign (e.g. Your Day): a real launch with $0 revenue, labelled by its sponsorship below.
-  if (charge.status === 'excluded' && charge.sponsorship && typeof charge.sponsorship === 'object') return 'complimentary';
+  // A sponsored event campaign (e.g. Your Day) is announced by the event's own founder alert (with its console link,
+  // only to the super admins chosen there), never by this email: no duplicate, and nothing while the event is private.
+  if (charge.sponsorship && typeof charge.sponsorship === 'object') return null;
   // A New Zealand campaign: a real launch, not invoiced (no NZD invoicing), labelled for review below.
   if (charge.status === 'excluded' && charge.countryHold && typeof charge.countryHold === 'object') return 'complimentary';
   return null;

@@ -1,8 +1,29 @@
-# Harcourts Your Day 2027: private demonstration guide (staging)
+# Harcourts Your Day 2027: demonstration guide
 
 Proposed partnership concept: subject to Harcourts approval (including all Harcourts and Your Day branding). Not a
-public offer. Every figure in the demo is **synthetic** (the screens say so) and lives only in the isolated staging
-project; nothing touches production.
+public offer.
+
+## Production presentation (premarket.homes, for Harcourts leadership)
+The event runs in production as a private presentation (status `preview`). Use it for anything shown to Harcourts.
+
+1. Create a personal link for each viewer: Admin › Your Day › **Presentation** › name › Create link › Copy. It is shown
+   once; send it yourself. (Never send founder logins or Vercel bypass links.)
+2. The viewer opens the link → `https://premarket.homes/yourday`: the offer (approximately A$20,000; exactly 100 ×
+   A$199 = A$19,900; $0 to pay), how it works, coaching, the "Private presentation" band. Register / Activate show
+   "opens once the partnership is approved" (no form, no account, no email).
+3. **Leadership dashboard demo** (button in the header, hero and closing section) → `/yourday/demo/leadership`: the
+   leadership dashboard with invented agents, offices and figures (labelled "Demonstration" and "Synthetic
+   demonstration data"); ALL / Australia / New Zealand views; Leading Your Day Agents. No real data is reachable.
+4. Premarket side (super admins, your own login): Admin › Your Day: Overview (status, 100 places), Property
+   submissions, Presentation (links and when each was last opened), Settings (founder alerts, off).
+5. Afterwards: revoke links you no longer need (Presentation tab). Overview › "Hide (back to draft)" stops every link.
+
+For the full agent journey (activation, submitting a property, review and approval, campaign-ready email, workspace)
+use the staging demonstration below: production has no agents taking part until the event opens.
+
+## Staging demonstration (full agent and admin journey)
+Every figure in the staging demo is **synthetic** (the screens say so) and lives only in the isolated staging project;
+nothing touches production.
 
 ## Before you start
 - Private link (sets a pass so staging opens without a Vercel sign-in):

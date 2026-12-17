@@ -423,30 +423,45 @@ describe.skipIf(!ON)('Your Day 2027 sponsorship (Firestore emulator)', () => {
     expect(JSON.stringify(check)).toMatch(/sponsored/);
   });
 
-  it('NZ NOT INVOICED: a non-sponsored New Zealand campaign is recorded excluded (review), never pending, never in a run; Australian billing unchanged', async () => {
-    await user('kiri'); await user('aussie');
-    await db.collection('billingContacts').doc('agent:kiri').set({ billingEntityKey: 'agent:kiri', status: 'confirmed', name: 'Kiri', email: 'kiri@example.test' });
-    await db.collection('billingContacts').doc('agent:aussie').set({ billingEntityKey: 'agent:aussie', status: 'confirmed', name: 'Aussie', email: 'aussie@example.test' });
+  it('NZ NOT INVOICED (only where New Zealand campaigns are on): excluded for review, never pending or in a run; in production the country field changes nothing; Australian billing unchanged', async () => {
+    await user('kiri'); await user('aussie'); await user('sneaky');
+    for (const k of ['kiri', 'aussie', 'sneaky']) await db.collection('billingContacts').doc(`agent:${k}`).set({ billingEntityKey: `agent:${k}`, status: 'confirmed', name: k, email: `${k}@example.test` });
     const nz = { userId: 'kiri', formattedAddress: '12 Example Street, Ponsonby, Auckland 1011, New Zealand', country: 'NZ', currency: 'NZD', createdAt: new Date() };
     const au = { userId: 'aussie', formattedAddress: '1 Test Street, Paddington NSW 2021, Australia', createdAt: new Date() };
-    await db.collection('properties').doc('p_nz_plain').set(nz);
+    // An Australian campaign whose owner set country 'NZ' on their own property (owner-writable under the live rules).
+    const tampered = { userId: 'sneaky', formattedAddress: '3 Test Street, Paddington NSW 2021, Australia', country: 'NZ', createdAt: new Date() };
     await db.collection('properties').doc('p_au_plain').set(au);
-    // The usual billing paths: record-charge (client wizard / managed create) and the hourly sweep.
-    expect(await recordPropertyCharge({ id: 'p_nz_plain', ...nz })).toMatchObject({ created: true });
+    await db.collection('properties').doc('p_au_tampered').set(tampered);
+
+    // PRODUCTION (New Zealand campaigns off): the country field never avoids billing.
+    delete process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED;
+    expect(await recordPropertyCharge({ id: 'p_au_tampered', ...tampered })).toMatchObject({ created: true });
     expect(await recordPropertyCharge({ id: 'p_au_plain', ...au })).toMatchObject({ created: true });
-    await reconcileMissingCharges();
-    const nzCharge = (await db.collection('propertyCharges').doc('p_nz_plain').get()).data();
-    expect(nzCharge).toMatchObject({ status: 'excluded', countryHold: { country: 'NZ', reviewRequired: true }, adjustment: { by: 'country' } });
-    expect((await db.collection('propertyCharges').doc('p_au_plain').get()).data()).toMatchObject({ status: 'pending', totalInc: 200 });
-    // Even tampered to pending without its hold, the run and the Xero guard leave it out (the stored country decides).
-    const { countryHold, adjustment, ...rest } = nzCharge; void countryHold; void adjustment;
-    await db.collection('propertyCharges').doc('p_nz_plain').set({ ...rest, status: 'pending', billingEntityKey: 'agent:kiri', billingEntityType: 'agent' });
-    await createInvoiceRunFromPendingCharges({ createdBy: 'test' });
-    const lines = JSON.stringify(await all('invoiceRunItems'));
-    expect(lines).not.toContain('p_nz_plain');
-    expect(lines).toContain('p_au_plain');
-    await expect(assertNoSponsoredProperties(db, ['p_nz_plain'])).rejects.toBeInstanceOf(SponsoredChargeError);
-    await expect(assertNoSponsoredProperties(db, ['p_au_plain'])).resolves.toBeUndefined();
+    expect((await db.collection('propertyCharges').doc('p_au_tampered').get()).data()).toMatchObject({ status: 'pending', totalInc: 200, adjustment: null });
+    expect((await db.collection('propertyCharges').doc('p_au_tampered').get()).data().countryHold).toBeUndefined();
+    await expect(assertNoSponsoredProperties(db, ['p_au_tampered', 'p_au_plain'])).resolves.toBeUndefined();
+
+    // STAGING (New Zealand campaigns on): the usual billing paths (record-charge and the hourly sweep) hold it.
+    process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED = '1';
+    try {
+      await db.collection('properties').doc('p_nz_plain').set(nz);
+      expect(await recordPropertyCharge({ id: 'p_nz_plain', ...nz })).toMatchObject({ created: true });
+      await reconcileMissingCharges();
+      const nzCharge = (await db.collection('propertyCharges').doc('p_nz_plain').get()).data();
+      expect(nzCharge).toMatchObject({ status: 'excluded', countryHold: { country: 'NZ', reviewRequired: true }, adjustment: { by: 'country' } });
+      // The run leaves it out; the Xero guard refuses it (its own record says so).
+      await createInvoiceRunFromPendingCharges({ createdBy: 'test' });
+      const lines = JSON.stringify(await all('invoiceRunItems'));
+      expect(lines).not.toContain('p_nz_plain');
+      expect(lines).toContain('p_au_plain');
+      expect(lines).toContain('p_au_tampered');
+      await expect(assertNoSponsoredProperties(db, ['p_nz_plain'])).rejects.toBeInstanceOf(SponsoredChargeError);
+    } finally {
+      delete process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED;
+    }
+    // Both Australian charges went into the run as usual (queued); the NZ one stayed excluded.
+    for (const id of ['p_au_plain', 'p_au_tampered']) expect((await db.collection('propertyCharges').doc(id).get()).data()).toMatchObject({ status: 'queued', totalInc: 200 });
+    expect((await db.collection('propertyCharges').doc('p_nz_plain').get()).data().status).toBe('excluded');
   });
 
   it('WAITLIST: when the pool is full properties wait; a lapsed place goes to the earliest waitlisted property; the lapsed one returns to review', async () => {
@@ -741,14 +756,22 @@ describe.skipIf(!ON)('Your Day 2027 sponsorship (Firestore emulator)', () => {
       delete process.env.EMAIL_ALLOWLIST;
       try {
         const known = await getAuth().createUser({ email: 'known.agent@example.test', password: 'known-pass-123' });
+        await participant(known.uid);
         await user(known.uid, { email: 'known.agent@example.test', firstName: 'Known' });
+        // A real Premarket account that is not taking part in Your Day: the same answer, and nothing sent (the ordinary
+        // Premarket reset is for them).
+        const other = await getAuth().createUser({ email: 'other.agent@example.test', password: 'other-pass-123' });
+        await user(other.uid, { email: 'other.agent@example.test', firstName: 'Other' });
         const passwordHashBefore = (await getAuth().getUser(known.uid)).passwordHash;
         const ask = async (email, ip = '203.0.113.7') => recoveryRoute(new Request('http://localhost/x', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ email }) }), ctx());
         const a = await ask('known.agent@example.test');
         const b = await ask('nobody.here@example.test');
-        expect([a.status, b.status]).toEqual([200, 200]);
+        const c = await ask('other.agent@example.test', '203.0.113.8');
+        expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
         expect(await a.json()).toEqual({ ok: true });
         expect(await b.json()).toEqual({ ok: true });
+        expect(await c.json()).toEqual({ ok: true });
+        expect((await oobCodes()).filter((x) => x.email === 'other.agent@example.test')).toHaveLength(0);
         expect((await ask('not-an-email')).status).toBe(400);
         let mail = await settled('stagingEmailOutbox', 1);
         expect(mail).toHaveLength(1);

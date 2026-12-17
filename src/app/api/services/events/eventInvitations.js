@@ -26,6 +26,10 @@ import { FieldValue } from 'firebase-admin/firestore';
 import {
   COLL, EventError, eventDefinition, loadEvent, participantDocId, auditEntry,
 } from './eventStore';
+import { isPublicStatus } from './eventPresentation';
+
+// During the private presentation ('draft', 'preview') no agent account, invitation or activation may be created.
+const PRESENTATION_ONLY = 'Your Day is a private presentation until Harcourts approves the partnership and Premarket opens it. Agent onboarding starts then.';
 import { officeKeyFor, participantView } from './eventParticipants';
 import { validateRosterRow, MAX_ROSTER_ROWS } from '../../../utils/events/roster';
 import { PLACEHOLDER_AVATAR_URL } from '../../../utils/avatar';
@@ -144,8 +148,9 @@ export async function activateParticipation(db, { eventId, uid, token = null, ac
     if (!partSnap.exists) throw new EventError('There’s no Your Day invitation for this account. Check you’re signed in with the email your invitation was sent to.', 404, 'not-invited');
     const p = partSnap.data();
     if (p.status !== 'invited') return false; // already activated (or decided by Premarket): nothing to do
-    // Activation (accepting the terms) is possible whenever the event is visible. It never takes a sponsored place.
-    if (['draft', 'closed', 'archived'].includes(config.status)) throw new EventError('Your Day activation isn’t open right now. Please check back soon.', 409, 'event-closed');
+    // Activation (accepting the terms) is possible once the event is public ('open' or 'paused'). It never takes a
+    // sponsored place. Never during the private presentation ('draft', 'preview').
+    if (['draft', 'preview', 'closed', 'archived'].includes(config.status)) throw new EventError('Your Day activation isn’t open right now. Please check back soon.', 409, 'event-closed');
     tx.update(partRef, {
       status: 'approved',
       termsVersion: def.termsVersion,
@@ -213,6 +218,8 @@ export async function importRoster(db, { eventId, rows, actorUid, dryRun = true,
   const config = await loadEvent(db, eventId);
   if (!Array.isArray(rows) || rows.length === 0) throw new EventError('Add at least one agent.', 400, 'invalid');
   if (rows.length > MAX_ROSTER_ROWS) throw new EventError(`Import at most ${MAX_ROSTER_ROWS} agents at a time.`, 400, 'too-many');
+  // Checking a roster changes nothing and is always allowed; importing creates accounts, so only once the event is public.
+  if (!dryRun && !isPublicStatus(config.status)) throw new EventError(PRESENTATION_ONLY, 409, 'presentation-only');
   const batchId = `roster_${nowMs.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const seen = new Set();
   const results = [];
@@ -308,6 +315,7 @@ export async function importRoster(db, { eventId, rows, actorUid, dryRun = true,
 /** A fresh activation link for one invited participant (superadmin "Copy activation link"); revokes the previous. */
 export async function reissueInvitation(db, { eventId, uid, actorUid, nowMs = Date.now() }) {
   eventDefinition(eventId);
+  if (!isPublicStatus((await loadEvent(db, eventId)).status)) throw new EventError(PRESENTATION_ONLY, 409, 'presentation-only');
   const [pSnap, uSnap] = await Promise.all([
     db.collection(COLL.participants).doc(participantDocId(eventId, uid)).get(),
     db.collection('users').doc(uid).get(),
@@ -363,6 +371,15 @@ export async function requestPasswordRecovery(db, { eventId, email, clientKey, s
     let authUser = null;
     try { authUser = await getAuth().getUserByEmail(addr); } catch (e) { if (e?.code !== 'auth/user-not-found') throw e; }
     if (!authUser || authUser.disabled) return { sent: false, reason: 'no-account' };
+    // The Your Day branded reset is only for Your Day accounts (a participant or a leadership grant), and only once the
+    // event is public. Anyone else is answered the same way and sent nothing (the ordinary Premarket reset still works).
+    const [config, partSnap, grantSnap] = await Promise.all([
+      loadEvent(db, eventId),
+      db.collection(COLL.participants).doc(participantDocId(eventId, authUser.uid)).get(),
+      db.collection(COLL.grants).doc(`${eventId}_${authUser.uid}`).get(),
+    ]);
+    if (!isPublicStatus(config.status)) return { sent: false, reason: 'presentation-only' };
+    if (!partSnap.exists && !(grantSnap.exists && grantSnap.data().status === 'active')) return { sent: false, reason: 'not-a-participant' };
     const userSnap = await db.collection('users').doc(authUser.uid).get();
     const url = await yourDayPasswordLink(def, addr);
     await send({ email: addr, firstName: userSnap.exists ? userSnap.data().firstName || '' : '', url, uid: authUser.uid });

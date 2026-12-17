@@ -8,7 +8,6 @@
  * block and the independent server-only attribution record (eventCampaigns), so one corrupted record isn't enough.
  */
 import { COLL } from './eventStore';
-import { countryOf } from '../../../utils/campaignCountry';
 
 export class SponsoredChargeError extends Error {
   constructor(propertyIds) {
@@ -42,16 +41,14 @@ async function readEach(db, collection, ids, test) {
 }
 
 /**
- * The subset of `propertyIds` that must never be invoiced: a sponsored event attribution record, or a campaign whose
- * stored country is New Zealand.
+ * The subset of `propertyIds` that must never be invoiced, from the server-only event attribution record
+ * (eventCampaigns). Deliberately NOT from anything on the campaign document: its owner can write those fields (e.g.
+ * `country`), and a field an agent can set must never take a campaign out of billing. A New Zealand hold is recognised
+ * from the charge's own server-written `countryHold` (isSponsoredCharge).
  */
 export async function sponsoredPropertyIds(db, propertyIds) {
   const ids = [...new Set((propertyIds || []).filter((x) => typeof x === 'string' && x))];
-  const [sponsored, nz] = await Promise.all([
-    readEach(db, COLL.campaigns, ids, (d) => d?.sponsored === true),
-    readEach(db, 'properties', ids, (d) => countryOf(d) === 'NZ'),
-  ]);
-  return new Set([...sponsored, ...nz]);
+  return readEach(db, COLL.campaigns, ids, (d) => d?.sponsored === true);
 }
 
 /** Removes every sponsored charge (by its own record or by attribution). Returns { billable, refused }. */

@@ -2,7 +2,7 @@
 // The Google results below are CRAFTED to the documented Places shape (multi-type components, long/short names); they
 // were not fetched from Google (the Maps key cannot be called from development), so the real New Zealand component
 // mapping is UNVERIFIED and these tests pin the robust handling instead. Fictional streets and people.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 
 let store;
 const snap = (c, id) => ({ exists: store[c]?.[id] !== undefined, id, data: () => (store[c]?.[id] ? structuredClone(store[c][id]) : undefined) });
@@ -172,6 +172,22 @@ describe('server: New Zealand campaigns', () => {
     address: 'Ponsonby, Auckland, New Zealand', formattedAddress: '12 Example Street, Ponsonby, Auckland 1011, New Zealand', price: 'NZ$1,250,000',
     unitNumber: '', streetNumber: '12', streetName: 'Example Street', suburb: 'Ponsonby', city: 'Auckland', state: 'Auckland', postcode: '1011',
     addressSource: 'google', locationSource: 'google-place', location: { latitude: -36.85, longitude: 174.75 }, country: 'NZ', ...extra,
+  });
+  // New Zealand campaigns are switched on here (as on staging); production leaves them off (see the test below).
+  const prevNz = process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED;
+  beforeAll(() => { process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED = '1'; });
+  afterAll(() => { if (prevNz === undefined) delete process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED; else process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED = prevNz; });
+  it('with New Zealand switched off (production), an agent’s country NZ is ignored: Australian rules, no NZ fields', () => {
+    process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED = '';
+    try {
+      expect(() => sanitizePropertyInput(nzInput())).toThrow('Choose the state.');
+      const au = sanitizePropertyInput({ address: 'Robina QLD Australia', price: '1', country: 'NZ' });
+      expect(au).not.toHaveProperty('country');
+      // A sponsored event campaign from a super-admin-reviewed submission keeps its country (never invoiced either way).
+      expect(sanitizePropertyInput(nzInput(), { trustedCountry: true })).toMatchObject({ country: 'NZ', currency: 'NZD' });
+    } finally {
+      process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED = '1';
+    }
   });
   it('create: a New Zealand address is checked by New Zealand rules and the campaign records NZ + NZD', () => {
     const out = sanitizePropertyInput(nzInput());

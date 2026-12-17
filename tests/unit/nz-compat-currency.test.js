@@ -85,10 +85,12 @@ describe('wiring', () => {
     expect(src).toContain('handleAddressChange({ valid: false });');
     expect(src).toContain('<AddressField mapsLoaded={mapsLoaded} value={addressInfo} onChange={handleAddressChange} idPrefix="add-address" country={country} key={country} />');
   });
-  it('New Zealand is offered only where switched on (off in production), or fixed by a sponsored event link', () => {
+  it('New Zealand is offered only where switched on (off in production); the retired event link never changes the wizard', () => {
     const src = read('src/app/dashboard/add/page.js');
     expect(src).toContain("const nzSwitchable = process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED === '1' && !eventLink;");
-    expect(src).toContain("const eventLink = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && searchParams.get('event') === 'yourday-2027';");
+    // Managed model: agents no longer build sponsored campaigns in the wizard, whatever ?event= says.
+    expect(src).toContain('const eventLink = false;');
+    expect(src).not.toContain("searchParams.get('event') === 'yourday-2027'");
     expect(src).toMatch(/\{nzSwitchable && \(\s*<div[^>]*data-testid="property-country"/);
     expect(src).toContain('data-testid="property-country-fixed"');
   });

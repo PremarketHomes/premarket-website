@@ -6,8 +6,9 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { Shield, ChevronLeft, ChevronRight, X, Menu, CalendarDays } from 'lucide-react';
 import { NAV_SECTIONS as BASE_NAV_SECTIONS } from '../utils/constants';
 
-// Events console (Your Day 2027). Listed only where events are switched on (staging); the pages 404 everywhere else.
-const EVENTS_ITEM = { key: 'events', label: 'Events', icon: CalendarDays, type: 'route', href: '/dashboard/admin/events' };
+// Your Day 2027 event console (super admins only, like every admin page). Listed only where events are switched on;
+// the pages 404 everywhere else.
+const EVENTS_ITEM = { key: 'events', label: 'Your Day', icon: CalendarDays, type: 'route', href: '/dashboard/admin/events/yourday-2027' };
 const NAV_SECTIONS = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1'
   ? BASE_NAV_SECTIONS.map((s) => (s.label === 'Platform' ? { ...s, items: [...s.items.slice(0, 2), EVENTS_ITEM, ...s.items.slice(2)] } : s))
   : BASE_NAV_SECTIONS;

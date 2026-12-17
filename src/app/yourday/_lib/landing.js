@@ -17,6 +17,8 @@ export const AGENT_DASHBOARD_PATH = `/dashboard/${YOURDAY.slug}`;
 // to the leadership dashboard, which _lib/auth.js safeYourDayReturnTo allows.
 export const AGENT_LOGIN_HREF = `/${YOURDAY.slug}/sign-in`;
 export const LEADERSHIP_LOGIN_HREF = `/${YOURDAY.slug}/sign-in?returnTo=/dashboard/${YOURDAY.slug}/leadership`;
+// The private presentation's leadership dashboard demonstration (synthetic data; presentation-link holders only).
+export const DEMO_LEADERSHIP_PATH = `/${YOURDAY.slug}/demo/leadership`;
 
 /* ───────────── sponsorship figures ───────────── */
 

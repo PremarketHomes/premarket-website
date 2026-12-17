@@ -141,7 +141,7 @@ export function effectiveConfig(def, runtime = null) {
  */
 export const EVENT_EMAIL_TYPES = Object.freeze([
   'activationInvitation', 'applicationReceived', 'applicationApproved', 'allocationConfirmed', 'reservationExpiring', 'campaignActivated',
-  'infoRequested',
+  'infoRequested', 'leadershipInvitation',
 ]);
 
 /**

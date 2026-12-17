@@ -29,7 +29,7 @@
 
 import { adminDb } from '../../firebase/adminApp';
 import { FieldValue } from 'firebase-admin/firestore';
-import { countryOf } from '../../utils/campaignCountry';
+import { countryOf, nzCampaignsEnabled } from '../../utils/campaignCountry';
 import { EVENTS } from '../../utils/events/yourday';
 
 // $200 (or whatever settings/invoicing.pricePerListing is set to) is the
@@ -1008,10 +1008,15 @@ export async function createPropertyAndChargeAtomically(propertyData, { skipChar
  *
  * Choosing New Zealand for an Australian property gains nothing: the campaign is then shown to buyers as a New
  * Zealand property, with NZ$ amounts. Every such record says `countryHold.reviewRequired`, so it is visible to Premarket.
+ *
+ * ONLY where New Zealand campaigns are switched on (nzCampaignsEnabled: staging, never production). The `country`
+ * field is written by the campaign's owner, so in production it never changes billing: every campaign is billed
+ * exactly as before, whatever it says. Before New Zealand campaigns go live, the country must come from somewhere the
+ * owner can't write (production-readiness checklist).
  */
 export const NZ_NOT_INVOICED_REASON = 'New Zealand campaign: not invoiced (no NZD invoicing). Review before any billing.';
-export function withCountryHold(charge, property) {
-  if (!charge || countryOf(property) !== 'NZ') return charge;
+export function withCountryHold(charge, property, env = process.env) {
+  if (!charge || !nzCampaignsEnabled(env) || countryOf(property) !== 'NZ') return charge;
   return {
     ...charge,
     status: 'excluded',

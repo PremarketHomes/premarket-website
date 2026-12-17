@@ -1,8 +1,9 @@
 import { adminDb } from '../../../../firebase/adminApp';
 import { eventHandler, json, readJson } from '../../../services/events/eventRoute';
 import {
-  createSubmission, runImport, listAgentSubmissions, agentSubmissionView,
+  createSubmission, runImport, listAgentSubmissions, agentSubmissionView, getAdminSubmission,
 } from '../../../services/events/eventSubmissions';
+import { alertNewSubmission } from '../../../services/events/eventFounderAlerts';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -23,6 +24,8 @@ export const POST = eventHandler(async ({ request, eventId, uid }) => {
   });
   if (res.created && !res.duplicate) {
     try { await runImport(adminDb, { eventId, submissionId: res.id }); } catch (e) { console.error('submission import failed to start', res.id, e?.message); }
+    // Founder alert (off unless switched on, never while the event is private), with the import's outcome.
+    alertNewSubmission(adminDb, { eventId, submissionId: res.id, getView: () => getAdminSubmission(adminDb, { eventId, submissionId: res.id }) });
   }
   const list = await listAgentSubmissions(adminDb, { eventId, uid });
   const submission = list.find((s) => s.id === res.id) || agentSubmissionView(res.id, res.submission);

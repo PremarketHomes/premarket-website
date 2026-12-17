@@ -270,7 +270,7 @@ async function main() {
   });
 
   // 1. The event: open, synthetic, price sentiment on, approval required (notifications: see the end of step 3b).
-  await updateEventSettings(db, { eventId: EVENT_ID, actorUid: 'yd_demo_admin', patch: { status: 'open', pricingIntelligence: true, sponsorship: { requiresApproval: true, availableNow: YOURDAY.sponsorship.cap } } });
+  await updateEventSettings(db, { eventId: EVENT_ID, actorUid: 'yd_demo_admin', patch: { status: 'open', confirmPublicLaunch: true, pricingIntelligence: true, sponsorship: { requiresApproval: true, availableNow: YOURDAY.sponsorship.cap } } });
   await db.collection(COLL.events).doc(EVENT_ID).set({ synthetic: true }, { merge: true });
 
   // 2. Demo logins.

@@ -28,6 +28,21 @@ vi.mock('next/image', () => ({ default: ({ alt }) => React.createElement('img', 
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }) => React.createElement('a', { href, ...r }, children) }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NEXT_NOT_FOUND'); } }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ host: 'localhost:3410' }) }));
+// Who may see the pages (the event's status + the visitor's presentation link): set per test. The real check is covered
+// in yourday-presentation.test.js; here the pages are tested against its answer. The mock keeps the EVENTS_ENABLED gate.
+let ydAccess;
+const OPEN_ACCESS = Object.freeze({ allowed: true, private: false, presentation: false, status: 'open' });
+const PRESENTATION_ACCESS = Object.freeze({ allowed: true, private: true, presentation: true, status: 'preview' });
+const NO_ACCESS = Object.freeze({ allowed: false, private: true, presentation: false, status: 'preview' });
+vi.mock('../../src/app/yourday/_lib/access', () => {
+  const on = () => process.env.EVENTS_ENABLED === '1';
+  const none = { allowed: false, private: true, presentation: false, status: null };
+  return {
+    yourDayAccess: async () => (on() ? ydAccess : none),
+    accessForCookie: async () => (on() ? ydAccess : none),
+    yourDayDashboardsOpen: async () => on() && !ydAccess.private,
+  };
+});
 
 import { YOURDAY } from '../../src/app/utils/events/yourday';
 import {
@@ -53,6 +68,7 @@ beforeEach(() => {
   authState = { user: null, userData: null, loading: false, refreshUserData: vi.fn(async () => true) };
   global.fetch = vi.fn(async () => res(404, {}));
   delete process.env.EVENTS_ENABLED;
+  ydAccess = OPEN_ACCESS;
 });
 afterEach(cleanup);
 
@@ -365,29 +381,91 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
     ['/yourday', () => import('../../src/app/yourday/page.js')],
     ['/yourday/register', () => import('../../src/app/yourday/register/page.js')],
     ['/yourday/terms', () => import('../../src/app/yourday/terms/page.js')],
-  ])('%s is a 404 with neutral metadata unless EVENTS_ENABLED=1', async (_path, load) => {
+  ])('%s is a 404 with neutral metadata unless EVENTS_ENABLED=1, and while private unless the visitor has a presentation link', async (_path, load) => {
     const mod = await load();
     expect(mod.dynamic).toBe('force-dynamic');
-    expect(() => mod.default()).toThrow('NEXT_NOT_FOUND');
+    await expect(mod.default()).rejects.toThrow('NEXT_NOT_FOUND');
     expect(await mod.generateMetadata()).toEqual(DISABLED_METADATA);
     process.env.EVENTS_ENABLED = '1';
-    expect(() => mod.default()).not.toThrow();
+    await expect(mod.default()).resolves.toBeTruthy();
+    expect((await mod.generateMetadata()).robots).toBe(YOURDAY_ROBOTS);
+    // Private presentation: no link → 404 and neutral metadata (metadata is computed apart from the page and is sent
+    // in client-navigation payloads); with a live link → the page.
+    ydAccess = NO_ACCESS;
+    await expect(mod.default()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(await mod.generateMetadata()).toEqual(DISABLED_METADATA);
+    ydAccess = PRESENTATION_ACCESS;
+    await expect(mod.default()).resolves.toBeTruthy();
     expect((await mod.generateMetadata()).robots).toBe(YOURDAY_ROBOTS);
   });
 
-  it('the layout and the preview image are gated too', async () => {
+  it('every /yourday page (and the leadership demo) gives neutral metadata without access', async () => {
+    process.env.EVENTS_ENABLED = '1';
+    ydAccess = NO_ACCESS;
+    const pages = {
+      page: () => import('../../src/app/yourday/page.js'),
+      register: () => import('../../src/app/yourday/register/page.js'),
+      signIn: () => import('../../src/app/yourday/sign-in/page.js'),
+      terms: () => import('../../src/app/yourday/terms/page.js'),
+      activate: () => import('../../src/app/yourday/activate/page.js'),
+      forgot: () => import('../../src/app/yourday/forgot-password/page.js'),
+      reset: () => import('../../src/app/yourday/reset-password/page.js'),
+      demo: () => import('../../src/app/yourday/demo/leadership/page.js'),
+    };
+    for (const [p, load] of Object.entries(pages)) {
+      const mod = await load();
+      expect(mod.metadata, p).toBeUndefined();
+      const m = await mod.generateMetadata();
+      expect(m, p).toEqual(DISABLED_METADATA);
+      expect(JSON.stringify(m), p).not.toMatch(/Your Day|Harcourts|19,900/);
+    }
+    // The demo needs a presentation link even once the event is public.
+    ydAccess = OPEN_ACCESS;
+    expect(await (await import('../../src/app/yourday/demo/leadership/page.js')).generateMetadata()).toEqual(DISABLED_METADATA);
+    ydAccess = PRESENTATION_ACCESS;
+    expect((await (await import('../../src/app/yourday/demo/leadership/page.js')).generateMetadata()).title.absolute).toMatch(/Leadership dashboard demonstration/);
+  });
+
+  it('the layout and the preview image are gated too (events off, and private without a link)', async () => {
     const layout = await import('../../src/app/yourday/layout.js');
-    expect(() => layout.default({ children: null })).toThrow('NEXT_NOT_FOUND');
+    await expect(layout.default({ children: null })).rejects.toThrow('NEXT_NOT_FOUND');
     const og = await import('../../src/app/yourday/og-image/route.js');
     const r = await og.GET();
     expect(r.status).toBe(404);
     expect(r.headers.get('x-robots-tag')).toMatch(/noindex/);
+    process.env.EVENTS_ENABLED = '1';
+    ydAccess = NO_ACCESS;
+    await expect(layout.default({ children: null })).rejects.toThrow('NEXT_NOT_FOUND');
+    expect((await og.GET({ cookies: { get: () => undefined } })).status).toBe(404);
+    ydAccess = PRESENTATION_ACCESS;
+    await expect(layout.default({ children: null })).resolves.toBeTruthy();
+  });
+
+  it('while private, register and activate show the presentation notice (no form), and the landing links the demo', async () => {
+    process.env.EVENTS_ENABLED = '1';
+    ydAccess = PRESENTATION_ACCESS;
+    const { default: RegisterPage } = await import('../../src/app/yourday/register/page.js');
+    render(await RegisterPage());
+    expect(document.body.textContent).toContain('Registration opens once the partnership is approved');
+    expect(document.querySelector('form')).toBeNull();
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    cleanup();
+    const { default: ActivatePage } = await import('../../src/app/yourday/activate/page.js');
+    render(await ActivatePage({ searchParams: Promise.resolve({ t: 'x'.repeat(43) }) }));
+    expect(document.body.textContent).toContain('Workspace activation opens once the partnership is approved');
+    expect(document.querySelector('form')).toBeNull();
+    cleanup();
+    const { default: LandingPage } = await import('../../src/app/yourday/page.js');
+    render(await LandingPage());
+    expect(screen.getByTestId('yd-presentation-band').textContent).toMatch(/Private presentation/);
+    expect(screen.getByTestId('yd-header-leadership').getAttribute('href')).toBe('/yourday/demo/leadership');
+    expect(screen.queryByRole('link', { name: /Leadership Login/ })).toBeNull();
   });
 
   it('the draft-3 participation terms: managed service, places on confirmation, content rights, review, no auto-conversion', async () => {
     process.env.EVENTS_ENABLED = '1';
     const { default: TermsPage } = await import('../../src/app/yourday/terms/page.js');
-    render(TermsPage());
+    render(await TermsPage());
     const text = document.body.textContent;
     expect(text).toContain('Draft version: yourday-2027-draft-3');
     expect(text).toMatch(/An approved agent may submit several properties/);

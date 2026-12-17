@@ -1,7 +1,14 @@
 # Harcourts Your Day 2027: production-readiness checklist
 
-Nothing below is approved for production. Each gate needs its own approval from Luke / Phil; Harcourts approval is
-needed before anything is public. Production keeps every event page and route switched off (404) until Gate 5.
+**Status (17 Dec 2026):** Luke approved the build and a controlled **production presentation launch**. The event runs in
+production as a private presentation (`preview`): `/yourday` opens only through personal presentation links (console ›
+Presentation), registration / activation / leadership accounts / event emails / founder alerts are all off, and the
+leadership demonstration (`/yourday/demo/leadership`) shows invented data only. Opening to the public (Gate 5) needs
+Harcourts' approval of the partnership and Luke's final activation approval, then the typed confirmation in the console
+(Overview › Open to the public › "OPEN YOUR DAY"; the server refuses the change without `confirmPublicLaunch: true`).
+
+Event statuses: `draft` = hidden from everyone (links included); `preview` = private presentation (link holders only);
+`open` / `paused` / `closed` = public; `archived` = gone.
 
 ## Gate 0 — Commercial and Harcourts approvals (outside engineering)
 - [ ] Harcourts approves the partnership, the branding (logo, name usage, colours, "Powered by Premarket", emails,
@@ -21,7 +28,7 @@ needed before anything is public. Production keeps every event page and route sw
 - [ ] The authorised Harcourts roster (names, emails, office, country) and who at Premarket imports it.
 
 ## Gate 1 — Security fixes (separate PRs, merged and deployed first)
-- [ ] `fix/emails-endpoint-auth` (647033f): open PR, review, merge, deploy. **Required before any public registration.**
+- [x] `fix/emails-endpoint-auth` (647033f): merged into this branch and released with the presentation launch.
 - [ ] `fix/property-field-hardening` (e2b42ad): confirm the mobile app still creates campaigns (it sends a phone-clock
       `createdAt`), merge, then deploy the rules with separate approval. Rollback ruleset: 443434ef (never 4c3d9c84).
 - [ ] Decide the vendor `clientEmail` recipient question (S3).
@@ -36,7 +43,12 @@ needed before anything is public. Production keeps every event page and route sw
       `LISTING_IMPORT_AUTHORISED_SOURCES=harcourts` only after the Gate 0 permission; `LISTING_IMPORT_PHOTO_HOSTS` as
       Harcourts specifies.
 - [ ] Manual photo upload in the submissions console (not built: today a listing without usable photos needs
-      "Request information"). Small follow-up once storage is confirmed.
+      "Request information"). **Required before Gate 5** (Luke, 17 Dec). Production can use the existing Bunny zone;
+      a separate staging zone needs a cost / account decision first.
+- [ ] New Zealand for ordinary (non-event) campaigns stays off in production (`NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED` unset):
+      the `country` on a property is owner-writable under the live rules, so it never decides billing there. Sponsored
+      Your Day campaigns take their country from Premarket's reviewed submission (`trustedCountry`) and are never
+      invoiced either way. Before NZ opens to ordinary campaigns, the country must come from a source owners can't edit.
 - [ ] Email deliverability for the branded activation and password-reset emails (Resend, sender, SPF/DKIM) checked
       with a test address before Gate 6; Firebase Auth's own reset email is not used for Your Day.
 
@@ -68,18 +80,37 @@ needed before anything is public. Production keeps every event page and route sw
 - [ ] `EVENTS_ENABLED=1` / `NEXT_PUBLIC_EVENTS_ENABLED=1` in production, with the event still `draft` / `preview`:
       only superAdmins can see the console; agents see nothing until the event is `open`.
 
-## Gate 5 — Go live (Harcourts approval in writing)
-- [ ] Event `open`; the 100-place pool is created automatically on opening (idempotent, never more than 100).
+## Presentation launch (approved 17 Dec 2026; replaces "dark" Gates 3–4 for the presentation)
+- [ ] Production env (Production only, never Preview): `EVENTS_ENABLED=1`, `NEXT_PUBLIC_EVENTS_ENABLED=1`. Preview
+      deployments point at live data, so they keep events off.
+- [ ] Indexes deployed (additive); rules unchanged (the event collections are server-only under default deny).
+- [ ] Console › Overview › Start private presentation (`preview`): creates the event document and the 100 places.
+- [ ] Console › Presentation: a personal link per recipient (shown once; revocable; 1–90 days). Never in the repo.
+- [ ] Founder alerts (Settings): recipients chosen, switch left OFF; nothing is sent while private anyway.
+- Privacy of the private phase (independent review, 17 Dec): page metadata (titles, descriptions) is gated like the
+  pages, so client-navigation (RSC) payloads carry nothing without a link; every move from a non-public status
+  (archived included) to a public one needs the typed confirmation; Sentry strips the presentation token (link path
+  and `yd_presentation` cookie) and the activation token from every event (`src/app/utils/sentryScrub.js`).
+  Vercel's own request logs still record request paths: treat log access as access to live links (revoke if needed).
+
+## Gate 5 — Go live (Harcourts approval in writing + Luke's final activation approval)
+- [ ] Manual photo upload fallback built and released (see Gate 2).
+- [ ] Console › Overview › Open to the public, typing "OPEN YOUR DAY". Founder alerts on if wanted (Settings).
+- [ ] Event `open`; the 100-place pool already exists (created at `preview`; idempotent, never more than 100).
 - [ ] Ledger check in the console reads "consistent"; places 100; nothing reserved.
 - [ ] Monitor hourly: maintenance results (`expired`, `waitlistPromoted`, `importsRetried`, `ledgerConsistent`),
-      billing records of sponsored campaigns (`excluded`, `$0 payable`), founder notifications labelled "Sponsored:
-      Your Day".
+      billing records of sponsored campaigns (`excluded`, `$0 payable`), and the Your Day founder alerts (Gate 6).
 - [ ] Staff the review queue: every campaign is approved by a person (never auto-published). Watch the console's
       measured median review time against the 1–2 minute target.
 
 ## Gate 6 — Notifications
 - [ ] Review each email in the console preview; switch types on one at a time; every send is once-only and goes
-      only to verified recipients who haven't unsubscribed.
+      only to verified recipients who haven't unsubscribed. No event email is sent while the event is private
+      (`event-not-public`), whatever the switches say.
+- [ ] Founder alerts (Settings › Founder alerts): event opened, new application, property submitted (with import
+      outcome), more information needed, campaign live, places in use at 50 / 75 / 90 / 100. Recipients are super
+      admin accounts only; each alert reaches each recipient once (emailLog claim + Resend idempotency key); each links
+      to the right console tab. Sponsored campaigns no longer trigger the general "campaign launched" founder email.
 - [ ] Activation invitations (`activationInvitation`) and password resets: send to a test address first; confirm the
       links open premarket.homes (never a staging or request-supplied host) and expire as stated.
 

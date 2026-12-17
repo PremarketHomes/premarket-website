@@ -10,7 +10,7 @@ import { sellingAgentThemeLookup } from './teamThemes';
 import { managedTeamOf, isTeamManagerFor } from './teamAccess';
 import { countsAsOpinion } from '../../utils/opinionRecords';
 import { validateAddressParts, displayAddressMatchesParts, addressMateriallyChanged, partsFromDisplayAddress, areaLine } from '../../utils/propertyAddress';
-import { normalizeCountry, countryOf, campaignCountryFields } from '../../utils/campaignCountry';
+import { normalizeCountry, countryOf, campaignCountryFields, nzCampaignsEnabled } from '../../utils/campaignCountry';
 
 /**
  * Office-managed campaigns, built on the EXISTING property model (no second campaign system).
@@ -227,7 +227,7 @@ export function sanitizeAddressParts(input, { formattedAddress, country }) {
   };
 }
 
-export function sanitizePropertyInput(input) {
+export function sanitizePropertyInput(input, { trustedCountry = false } = {}) {
   if (!input || typeof input !== 'object') throw new ManagedCampaignError('Invalid campaign details');
   const address = str(input.address, 300);
   if (!address) throw new ManagedCampaignError('A property address is required');
@@ -248,7 +248,10 @@ export function sanitizePropertyInput(input) {
   if (!price) throw new ManagedCampaignError('An estimated price is required');
   const formattedAddress = cleanAddressText(input.formattedAddress, 300) || address;
   // The campaign's country is explicit ('NZ' only when chosen; anything else is Australia, which stores nothing new).
-  const country = normalizeCountry(input.country);
+  // Agent-supplied: honoured only where New Zealand campaigns are switched on (never production), otherwise every
+  // campaign is Australian. `trustedCountry`: a sponsored event campaign Premarket creates from a submission a super
+  // admin has reviewed (its country is Premarket's, not the agent's; it is never invoiced either way).
+  const country = (trustedCountry || nzCampaignsEnabled()) ? normalizeCountry(input.country) : 'AU';
   return {
     address,
     formattedAddress,

@@ -7,6 +7,8 @@ import { eventDefinition, loadEvent, COLL } from '../../services/events/eventSto
 import { sweepExpired, reconcileLedger } from '../../services/events/eventLedger';
 import { sendEventEmailOnce, queueEventEmail } from '../../services/events/eventEmails';
 import { promoteWaitlistedSubmissions, retryPendingImports } from '../../services/events/eventSubmissions';
+import { isPublicStatus } from '../../services/events/eventPresentation';
+import { checkPlaceThresholds } from '../../services/events/eventFounderAlerts';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -27,12 +29,15 @@ export async function GET(request) {
     try {
       eventDefinition(eventId);
       const config = await loadEvent(adminDb, eventId);
-      if (config.status === 'draft' || config.status === 'archived') { results.push({ eventId, skipped: config.status }); continue; }
+      // Nothing to maintain until the event is public: during the private presentation ('draft', 'preview') no place,
+      // submission or allocation can exist, and an archived event is finished.
+      if (!isPublicStatus(config.status)) { results.push({ eventId, skipped: config.status }); continue; }
       const nowMs = Date.now();
       const swept = await sweepExpired(adminDb, eventId, { nowMs });
       // Places freed by expiry (or by an admin) go to waitlisted submissions, earliest first.
       const promoted = await promoteWaitlistedSubmissions(adminDb, { eventId, nowMs });
       for (const p of promoted) queueEventEmail({ eventId, type: 'allocationConfirmed', uid: p.uid, key: p.allocationId, ctx: { country: p.country, address: p.address } });
+      if (promoted.length) await checkPlaceThresholds(adminDb, { eventId, nowMs });
       // Imports that failed with a temporary problem are retried (with back-off); a run that died part-way restarts.
       const imports = await retryPendingImports(adminDb, { eventId, nowMs }).catch((e) => { console.error('import retry failed', e?.message); return { attempted: 0 }; });
       let reminders = 0;

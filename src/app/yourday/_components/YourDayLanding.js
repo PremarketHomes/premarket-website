@@ -10,7 +10,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { YOURDAY } from '../../utils/events/yourday';
 import {
-  PUBLIC_EVENT_URL, REGISTER_PATH, TERMS_PATH, AGENT_LOGIN_HREF, LEADERSHIP_LOGIN_HREF, HERO_HEADLINE, HERO_SUBHEAD,
+  PUBLIC_EVENT_URL, REGISTER_PATH, TERMS_PATH, AGENT_LOGIN_HREF, LEADERSHIP_LOGIN_HREF, DEMO_LEADERSHIP_PATH, HERO_HEADLINE, HERO_SUBHEAD,
   LEADERSHIP_REPORTING_SUMMARY, sponsorshipView, countriesLabel, placesLabel, keyDatesView, heroOffer, TBC,
 } from '../_lib/landing';
 import { YourDayHeader, YourDayFooter, YourDayLockup, PoweredByPremarket, btn } from './YourDayChrome';
@@ -51,8 +51,15 @@ function useLiveEvent() {
 
 const STATUS_PILL = { open: 'Registration open', preview: 'Registration opening soon', paused: 'Registration paused', closed: 'Registration closed' };
 
-export default function YourDayLanding() {
+/**
+ * `presentation`: the event is still a private presentation ('draft' or 'preview', decided on the server). The page
+ * says so, and the leadership buttons open the leadership dashboard demonstration (synthetic data) instead of sign-in.
+ */
+export default function YourDayLanding({ presentation = false }) {
   const live = useLiveEvent();
+  const leadership = presentation
+    ? { href: DEMO_LEADERSHIP_PATH, label: 'Leadership dashboard demo' }
+    : { href: LEADERSHIP_LOGIN_HREF, label: 'Leadership Login' };
   const { user } = useAuth();
   const view = sponsorshipView(YOURDAY, live);
   const offer = heroOffer(view);
@@ -71,9 +78,23 @@ export default function YourDayLanding() {
       </a>
       <YourDayHeader>
         <Link href={AGENT_LOGIN_HREF} className={`${btn.headerLink} inline-flex`} data-testid="yd-header-sign-in">{user ? 'My dashboard' : 'Agent Login'}</Link>
-        <Link href={LEADERSHIP_LOGIN_HREF} className={`${btn.headerLink} hidden md:inline-flex`} data-testid="yd-header-leadership">Leadership Login</Link>
+        <Link href={leadership.href} className={`${btn.headerLink} hidden md:inline-flex`} data-testid="yd-header-leadership">{leadership.label}</Link>
         <Link href={REGISTER_PATH} className={btn.headerCta}>Register</Link>
       </YourDayHeader>
+
+      {presentation && (
+        <div role="note" className="border-b border-(--yd-gold)/40 bg-[#fbf6e6] text-(--yd-navy)" data-testid="yd-presentation-band">
+          <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <p className="leading-snug">
+              <span className="font-semibold">Private presentation.</span> Prepared for Harcourts leadership&rsquo;s review. Registration
+              has not opened and no agent can take part until Harcourts approves the partnership.
+            </p>
+            <Link href={DEMO_LEADERSHIP_PATH} className="inline-flex shrink-0 items-center gap-1.5 font-semibold underline decoration-1 underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy) rounded-sm">
+              Explore the leadership dashboard demo <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      )}
 
       <main id="main">
         {/* ───────────── Hero ───────────── */}
@@ -134,7 +155,7 @@ export default function YourDayLanding() {
                     Register for Your Day <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                   <Link href={AGENT_LOGIN_HREF} className={btn.ghostOnDark}>{agentLabel}</Link>
-                  <Link href={LEADERSHIP_LOGIN_HREF} className={btn.ghostOnDark}>Leadership Login</Link>
+                  <Link href={leadership.href} className={btn.ghostOnDark} data-testid="yd-hero-leadership">{leadership.label}</Link>
                 </div>
                 <p className="mt-5 flex items-start gap-2.5 text-[0.95rem] leading-snug text-white/85" data-testid="yd-no-build">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-(--yd-blue)" aria-hidden="true" />
@@ -326,7 +347,7 @@ export default function YourDayLanding() {
                 Register for Your Day <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link href={AGENT_LOGIN_HREF} className={btn.ghostOnDark}>{agentLabel}</Link>
-              <Link href={LEADERSHIP_LOGIN_HREF} className={btn.ghostOnDark}>Leadership Login</Link>
+              <Link href={leadership.href} className={btn.ghostOnDark} data-testid="yd-closing-leadership">{leadership.label}</Link>
             </div>
             <p className="mt-6 text-sm text-white/75">{places.text}</p>
           </div>

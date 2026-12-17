@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { scrubSentryEvent } from "./app/utils/sentryScrub";
 
 Sentry.init({
   // Staging/test deployments set NEXT_PUBLIC_SENTRY_DISABLED=1 so nothing is sent to the production Sentry project.
@@ -30,6 +31,10 @@ Sentry.init({
   // Enable sending user PII (Personally Identifiable Information)
   // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
   sendDefaultPii: true,
+  // Your Day presentation / activation tokens never leave in an event (src/app/utils/sentryScrub.js).
+  beforeSend: scrubSentryEvent,
+  beforeSendTransaction: scrubSentryEvent,
+  beforeBreadcrumb: scrubSentryEvent,
 });
 
 // Sentry's documented lazy-loading pattern for Replay, loaded from this app's own bundle (no extra third-party domain).

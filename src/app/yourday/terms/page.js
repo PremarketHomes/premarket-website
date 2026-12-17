@@ -7,13 +7,14 @@ import { YOURDAY } from '../../utils/events/yourday';
 import { yourDayMetadata, requestOrigin, DISABLED_METADATA } from '../_lib/meta';
 import { sponsorshipView, countriesLabel, REGISTER_PATH } from '../_lib/landing';
 import { YourDayHeader, YourDayFooter, btn } from '../_components/YourDayChrome';
+import { yourDayAccess } from '../_lib/access';
 
 export const dynamic = 'force-dynamic';
 
 const TERMS_TITLE = 'Your Day 2027 participation terms (draft for legal review)';
 
 export async function generateMetadata() {
-  if (!eventsEnabled()) return DISABLED_METADATA;
+  if (!eventsEnabled() || !(await yourDayAccess()).allowed) return DISABLED_METADATA;
   return yourDayMetadata({
     title: 'Participation terms (draft)',
     description: `${TERMS_TITLE}. Not in force. ${YOURDAY.conceptNotice}`,
@@ -155,8 +156,9 @@ function DraftTag() {
   );
 }
 
-export default function YourDayTermsPage() {
+export default async function YourDayTermsPage() {
   if (!eventsEnabled()) notFound();
+  if (!(await yourDayAccess()).allowed) notFound();
   const list = sections();
   return (
     <>

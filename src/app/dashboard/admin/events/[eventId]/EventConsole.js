@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ChevronRight, LayoutDashboard, ClipboardList, Ticket, Home, Crown, Mail, History, Settings, UserPlus, Palette, Inbox, GraduationCap, Building2,
+  ChevronRight, LayoutDashboard, ClipboardList, Ticket, Home, Crown, Mail, History, Settings, UserPlus, Palette, Inbox, GraduationCap, Building2, Presentation,
 } from 'lucide-react';
 import { EVENTS } from '../../../../utils/events/yourday';
 import { eventApi, fixtureApi } from '../api';
@@ -21,10 +21,12 @@ import BrandingTab from './tabs/BrandingTab';
 import SubmissionsTab from './tabs/SubmissionsTab';
 import CoachingTab from './tabs/CoachingTab';
 import OfficesTab from './tabs/OfficesTab';
+import PresentationTab from './tabs/PresentationTab';
 
 export const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'submissions', label: 'Property submissions', icon: Inbox },
+  { key: 'presentation', label: 'Presentation', icon: Presentation },
   { key: 'roster', label: 'Roster', icon: UserPlus },
   { key: 'applications', label: 'Applications', icon: ClipboardList },
   { key: 'allocations', label: 'Allocations', icon: Ticket },
@@ -120,6 +122,7 @@ export default function EventConsole({ eventId, fixture = null, initialTab = 'ov
       ) : !summary.data ? <Loading /> : (
         <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
           {tab === 'overview' && <OverviewTab {...shared} />}
+          {tab === 'presentation' && <PresentationTab {...shared} />}
           {tab === 'submissions' && <SubmissionsTab key={openSubmission || 'queue'} {...shared} initialSubmission={openSubmission} />}
           {tab === 'offices' && <OfficesTab {...shared} />}
           {tab === 'coaching' && <CoachingTab {...shared} />}

@@ -249,7 +249,7 @@ export function reviewChecklist(sub, part) {
   let address = false;
   if (!r.address?.formatted) blockers.push('Confirm the property address.');
   else {
-    try { sanitizePropertyInput({ ...buildCampaignInput(r), price: '1', imageUrls: [] }); address = true; } catch (e) {
+    try { sanitizePropertyInput({ ...buildCampaignInput(r), price: '1', imageUrls: [] }, { trustedCountry: true }); address = true; } catch (e) {
       blockers.push(e instanceof ManagedCampaignError ? e.message : 'The address isn’t complete.');
     }
   }

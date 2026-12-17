@@ -19,6 +19,7 @@ import { sendEmail } from '../resendService';
 import { claim, checkRecipientEligibility } from '../notificationService';
 import { esc } from '../emailTemplates';
 import { eventDefinition, loadEvent, EVENT_EMAIL_TYPES } from './eventStore';
+import { isPublicStatus } from './eventPresentation';
 import { renderYourDayEmail } from './yourdayEmailLayout';
 import { publicOrigin } from './eventOrigin';
 import { renderActivationInvitation } from './eventAccountEmails';
@@ -90,6 +91,8 @@ export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027'
   if (type === 'activationInvitation') {
     return renderActivationInvitation({ existingAccount: false, url: `${publicOrigin()}/${def.slug}/activate?t=PREVIEW`, expiresAtMs: Date.now() + 14 * 864e5, ...ctx }, def);
   }
+  // Likewise the leadership set-up email (sent by the leadership route with a one-time password link).
+  if (type === 'leadershipInvitation') return renderLeadershipInvitation({ email: ctx.email, url: `${publicOrigin()}/${def.slug}/reset-password?preview=1` }, def);
   const dash = ctx.dashboardUrl || `${publicOrigin()}/dashboard/yourday`;
   const value = `A$${def.sponsorship.valueAmount}`;
   const support = def.support?.email ? `Questions? Contact us at ${def.support.email}${def.support.hours ? ` (${def.support.hours})` : ''}.` : null;
@@ -150,6 +153,21 @@ export function renderEventEmail(type, ctx, def = eventDefinition('yourday-2027'
   });
 }
 
+/** The leadership dashboard set-up email: a one-time password link, then straight into the leadership dashboard. */
+export function renderLeadershipInvitation({ email, url }, def = eventDefinition('yourday-2027')) {
+  return renderYourDayEmail({
+    subject: `Your ${def.shortName} leadership dashboard access`,
+    preheader: 'Set your password to open the Your Day leadership dashboard.',
+    heading: 'Your leadership dashboard is ready',
+    paragraphs: [`You’ve been given access to the ${def.name} leadership dashboard on Premarket. Set your password to sign in.`],
+    cta: { label: 'Set my password', url },
+    afterCta: ['This link works once and expires in an hour. If it has expired, use “Forgotten your password?” on the Your Day sign-in page.'],
+    recipientEmail: email,
+    reason: `You’re receiving this because Premarket gave you leadership access to ${def.name}.`,
+    showUnsubscribe: false,
+  });
+}
+
 /**
  * Send one event email once. `key` identifies the subject matter (e.g. the allocation id) so a retry or a repeated
  * trigger never sends twice. Returns { sent, reason }.
@@ -158,6 +176,8 @@ export async function sendEventEmailOnce({ eventId, type, uid, key, ctx = {} }) 
   if (!EVENT_EMAIL_TYPES.includes(type)) return { sent: false, reason: 'unknown-type' };
   if (type === 'activationInvitation') return { sent: false, reason: 'use-sendActivationInvitationOnce' };
   const config = await loadEvent(adminDb, eventId);
+  // Never while the event is a private presentation (or archived), whatever the switches say.
+  if (!isPublicStatus(config.status)) return { sent: false, reason: 'event-not-public' };
   if (config.notifications?.[type] !== true) return { sent: false, reason: 'type-off' };
   const userSnap = await adminDb.collection('users').doc(uid).get();
   const user = userSnap.exists ? userSnap.data() : null;

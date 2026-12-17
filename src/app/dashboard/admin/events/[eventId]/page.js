@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { EVENTS } from '../../../../utils/events/yourday';
 import EventConsole from './EventConsole';
 import { adminFixture } from '../fixture';
+import { isIsolatedStaging } from '../../../../api/services/environmentGuard';
 
 /**
  * Superadmin console for one event. The admin layout enforces sign-in and superAdmin for the shell; every read and write
@@ -16,7 +17,8 @@ export default async function EventAdminPage({ params, searchParams }) {
   const { eventId } = await params;
   if (!EVENTS[eventId]) notFound();
   const q = (await searchParams) || {};
-  const fixture = q.fixture === '1' ? adminFixture() : null;
+  // Synthetic design-review data only on isolated staging, never in production.
+  const fixture = q.fixture === '1' && isIsolatedStaging() ? adminFixture() : null;
   // EventConsole validates both against its own lists.
   return <EventConsole eventId={eventId} fixture={fixture} initialTab={typeof q.tab === 'string' ? q.tab : 'overview'} initialStatus={typeof q.status === 'string' ? q.status : ''} initialSubmission={typeof q.submission === 'string' ? q.submission : ''} />;
 }

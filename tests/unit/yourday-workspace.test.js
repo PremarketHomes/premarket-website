@@ -11,7 +11,9 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 // zones, add to calendar, support, and the page gate (404 when events are off, sign-in redirect, sign-out to /yourday).
 // The Submit Property form itself: tests/unit/yourday-submit-property.test.js. Calendar files: yourday-calendar.test.js.
 
-const mocks = vi.hoisted(() => ({ authFetch: vi.fn(), replace: vi.fn(), signOut: vi.fn() }));
+const mocks = vi.hoisted(() => ({ authFetch: vi.fn(), replace: vi.fn(), signOut: vi.fn(), dashboardsOpen: true }));
+// The event's status gate (public vs private presentation): the real check reads Firestore; covered elsewhere.
+vi.mock('../../src/app/yourday/_lib/access', () => ({ yourDayDashboardsOpen: async () => mocks.dashboardsOpen }));
 let authState;
 vi.mock('../../src/app/utils/authFetch', () => ({ authFetch: (...a) => mocks.authFetch(...a) }));
 vi.mock('../../src/app/context/AuthContext', () => ({ useAuth: () => authState }));
@@ -890,10 +892,32 @@ describe('YourDayWorkspaceClient', () => {
 /* ───────────── page gate ───────────── */
 
 describe('/dashboard/yourday page', () => {
+  // Fixtures exist only on isolated staging (PREMARKET_STAGING=1 with its own Firebase project).
+  const saved = {};
+  beforeEach(() => {
+    for (const k of ['PREMARKET_STAGING', 'FIREBASE_PROJECT_ID', 'FIREBASE_SERVICE_ACCOUNT']) saved[k] = process.env[k];
+    process.env.PREMARKET_STAGING = '1';
+    process.env.FIREBASE_PROJECT_ID = 'premarket-staging-test';
+    delete process.env.FIREBASE_SERVICE_ACCOUNT;
+    mocks.dashboardsOpen = true;
+  });
+  afterEach(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+
   it('is a 404 unless NEXT_PUBLIC_EVENTS_ENABLED=1', async () => {
     delete process.env.NEXT_PUBLIC_EVENTS_ENABLED;
     await expect(YourDayWorkspacePage({ searchParams: Promise.resolve({}) })).rejects.toThrow('NEXT_NOT_FOUND');
     process.env.NEXT_PUBLIC_EVENTS_ENABLED = 'true';
+    await expect(YourDayWorkspacePage({ searchParams: Promise.resolve({ fixture: '1' }) })).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  it('in production ?fixture= is ignored, and the page is a 404 while the event is a private presentation', async () => {
+    delete process.env.PREMARKET_STAGING;
+    delete process.env.FIREBASE_PROJECT_ID; // the live project
+    mocks.dashboardsOpen = false;
+    await expect(YourDayWorkspacePage({ searchParams: Promise.resolve({ fixture: '1' }) })).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(YourDayWorkspacePage({ searchParams: Promise.resolve({}) })).rejects.toThrow('NEXT_NOT_FOUND');
+    // A staging flag on a deployment pointed at live data does not unlock fixtures either.
+    process.env.PREMARKET_STAGING = '1';
     await expect(YourDayWorkspacePage({ searchParams: Promise.resolve({ fixture: '1' }) })).rejects.toThrow('NEXT_NOT_FOUND');
   });
 

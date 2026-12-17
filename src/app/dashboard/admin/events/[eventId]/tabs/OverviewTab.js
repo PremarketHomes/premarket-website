@@ -1,12 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { Play, Pause, Square } from 'lucide-react';
+import { Play, Pause, Square, Presentation, EyeOff } from 'lucide-react';
 import { formatMoney, YOURDAY } from '../../../../../utils/events/yourday';
 import { card, label, btn, fmtInt, Pill, Panel, Table, CountryChip, COUNTRY_NAME, useAction, useLoad, ConfirmAction } from '../../ui';
 import { CLOSED_SUBMISSION_STATUSES } from '../../../../../utils/events/submissions';
 
+// Typed to confirm the official public launch (leaving the private presentation). The server also requires it.
+export const PUBLIC_LAUNCH_PHRASE = 'OPEN YOUR DAY';
+const PRIVATE = ['draft', 'preview'];
+const STATUS_LABEL = { draft: 'Draft (hidden)', preview: 'Presentation (private)', open: 'Open', paused: 'Paused', closed: 'Closed', archived: 'Archived' };
+
 const STATUS_COPY = {
+  preview: { verb: 'Start private presentation', title: 'Start the private presentation?', message: 'The event page opens only for people you send a personal link to (Presentation tab). Nobody can register, activate a workspace or be invited as a leader, and no event email or founder alert is sent.', variant: 'primary', icon: Presentation },
+  draft: { verb: 'Hide (back to draft)', title: 'Hide the event?', message: 'The event page is hidden from everyone, including people with presentation links. Their links work again if you restart the private presentation.', variant: 'danger', icon: EyeOff },
+  launch: { verb: 'Open to the public', title: 'Open the event to the public?', message: 'This is the official launch. The event page becomes public, eligible agents can register and submit properties, and event emails and founder alerts that are switched on start sending. Only do this once Harcourts has approved the partnership and final activation approval has been given.', variant: 'danger', icon: Play },
   open: { verb: 'Open', title: 'Open the event?', message: 'Approved agents will be able to submit properties. Premarket reviews each one, reserves a sponsored place for it and creates its campaign, up to the "available now" limit.', variant: 'primary', icon: Play },
   paused: { verb: 'Pause', title: 'Pause the event?', message: 'No new places are reserved and no sponsored campaigns are created while paused. Existing reservations and campaigns are not affected.', variant: 'primary', icon: Pause },
   closed: { verb: 'Close', title: 'Close the event?', message: 'Closing stops all new applications, property submissions, reservations and sponsored campaigns. Existing sponsored campaigns stay live. You can reopen it later from here.', variant: 'danger', icon: Square },
@@ -18,11 +26,13 @@ const SUBMISSION_TILES = [
   ['reserved', 'Place reserved'], ['waitlisted', 'Waitlisted'], ['ready', 'Campaign ready'], ['closed', 'Closed'],
 ];
 
-function transitions(status) {
+// 'launch' = draft/preview → open (typed confirmation). Public statuses never go back to the private presentation.
+export function transitions(status) {
   if (status === 'open') return ['paused', 'closed'];
   if (status === 'paused') return ['open', 'closed'];
   if (status === 'closed') return ['open'];
-  return ['open', 'closed']; // preview
+  if (status === 'preview') return ['launch', 'draft'];
+  return ['preview']; // draft
 }
 
 function Counter({ name, value, hint, strong }) {
@@ -38,8 +48,13 @@ function Counter({ name, value, hint, strong }) {
 export default function OverviewTab({ api, summary, onChanged, goTo }) {
   const { event = {}, counters = {}, applications = {}, distribution = {}, value = {} } = summary;
   const [confirming, setConfirming] = useState(null);
+  const [phrase, setPhrase] = useState('');
   const { pending, run } = useAction(onChanged);
-  const status = event.status || 'preview';
+  const status = event.status || 'draft';
+  const isPrivate = PRIVATE.includes(status);
+  const ask = (to) => { setPhrase(''); setConfirming(to); };
+  const target = (to) => (to === 'launch' ? 'open' : to);
+  const done = (to) => ({ launch: 'Event opened to the public.', open: 'Event opened.', preview: 'Private presentation started.', draft: 'Event hidden.' }[to] || `Event ${to}.`);
   const cap = counters.cap || 0;
   const usedPct = cap > 0 ? Math.min(100, ((counters.redeemed || 0) / cap) * 100) : 0;
   const reservedPct = cap > 0 ? Math.min(100 - usedPct, ((counters.reserved || 0) / cap) * 100) : 0;
@@ -60,19 +75,26 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
       <section className={`${card} p-5 flex flex-wrap items-center justify-between gap-4`}>
         <div className="flex items-center gap-3">
           <p className={label}>Status</p>
-          <Pill value={status} className="text-xs px-2.5 py-1" />
+          <Pill value={status} className="text-xs px-2.5 py-1">{STATUS_LABEL[status]}</Pill>
         </div>
         <div className="flex flex-wrap gap-2">
           {transitions(status).map((to) => {
             const c = STATUS_COPY[to];
             const Icon = c.icon;
             return (
-              <button key={to} type="button" disabled={!!pending} onClick={() => setConfirming(to)} className={to === 'closed' ? btn.secondary : btn.primary}>
+              <button key={to} type="button" disabled={!!pending} onClick={() => ask(to)} className={to === 'closed' || to === 'launch' || to === 'draft' ? btn.secondary : btn.primary} data-testid={`status-${to}`}>
                 <Icon className="w-4 h-4" aria-hidden="true" />{c.verb}
               </button>
             );
           })}
         </div>
+        {isPrivate && (
+          <p className="basis-full text-xs text-slate-500" data-testid="status-private-note">
+            {status === 'draft'
+              ? 'Hidden: nobody can see the event page.'
+              : 'Private presentation: the event page opens only through personal links (Presentation tab). Registration, activation, leadership invitations, event emails and founder alerts stay off until the event is opened to the public.'}
+          </p>
+        )}
       </section>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
@@ -180,12 +202,20 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
       <ConfirmAction
         open={!!confirming}
         title={confirming ? STATUS_COPY[confirming].title : ''}
-        message={confirming ? <><p>{STATUS_COPY[confirming].message}</p><p className="mt-2 text-xs text-slate-500">Current status: {status}. This is recorded in the audit log.</p></> : null}
-        confirmLabel={confirming ? `${STATUS_COPY[confirming].verb} event` : ''}
+        message={confirming ? <><p>{STATUS_COPY[confirming].message}</p><p className="mt-2 text-xs text-slate-500">Current status: {STATUS_LABEL[status] || status}. This is recorded in the audit log.</p></> : null}
+        confirmLabel={confirming ? (confirming === 'launch' ? 'Open to the public' : ['preview', 'draft'].includes(confirming) ? STATUS_COPY[confirming].verb : `${STATUS_COPY[confirming].verb} event`) : ''}
         variant={confirming ? STATUS_COPY[confirming].variant : 'primary'}
+        confirmDisabled={confirming === 'launch' && phrase.trim() !== PUBLIC_LAUNCH_PHRASE}
         onClose={() => setConfirming(null)}
-        onConfirm={() => run(`status-${confirming}`, () => api.patch({ status: confirming }), `Event ${confirming === 'open' ? 'opened' : confirming}.`)}
-      />
+        onConfirm={() => run(`status-${confirming}`, () => api.patch({ status: target(confirming), ...(confirming === 'launch' ? { confirmPublicLaunch: true } : {}) }), done(confirming))}
+      >
+        {confirming === 'launch' && (
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Type <span className="font-mono font-semibold text-slate-900">{PUBLIC_LAUNCH_PHRASE}</span> to confirm</span>
+            <input value={phrase} onChange={(e) => setPhrase(e.target.value)} autoComplete="off" spellCheck={false} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-400" data-testid="launch-phrase" />
+          </label>
+        )}
+      </ConfirmAction>
     </div>
   );
 }

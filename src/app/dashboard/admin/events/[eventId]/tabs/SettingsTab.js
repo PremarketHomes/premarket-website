@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Save } from 'lucide-react';
 import Toggle from '../../../components/Toggle';
 import { btn, input, fmtInt, Panel, useAction } from '../../ui';
+import FounderAlertsPanel from './FounderAlertsPanel';
 
 /** Comma/space/newline separated list -> clean lower-case domains (no "@", no duplicates). */
 export function parseDomains(text) {
@@ -97,6 +98,7 @@ export default function SettingsTab({ api, summary, onChanged }) {
   const err = (k) => (touched ? errors[k] : null);
 
   return (
+    <div className="space-y-6">
     <form onSubmit={save} className="space-y-6 max-w-3xl">
       <Panel title="Sponsorship" description={`The cap is ${fmtInt(cap)} places. Changes apply to new reservations; existing reservations and campaigns are not changed.`}>
         <div className="grid sm:grid-cols-2 gap-6">
@@ -148,5 +150,9 @@ export default function SettingsTab({ api, summary, onChanged }) {
         {touched && Object.keys(errors).length > 0 && <p className="text-xs text-red-600">Fix the highlighted fields first.</p>}
       </div>
     </form>
+    <div className="max-w-3xl">
+      <FounderAlertsPanel api={api} />
+    </div>
+    </div>
   );
 }

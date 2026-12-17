@@ -150,7 +150,10 @@ function AddPropertyInner() {
   // ?country=NZ link). Only a New Zealand campaign stores it (country + currency); Australian campaigns are unchanged.
   // New Zealand is offered only where it is switched on (NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED, off in production until
   // approved), or for a sponsored event campaign, whose country is fixed by the agent's participation (?country=NZ).
-  const eventLink = process.env.NEXT_PUBLIC_EVENTS_ENABLED === '1' && searchParams.get('event') === 'yourday-2027';
+  // RETIRED (managed model): agents no longer build sponsored campaigns here. Premarket creates each Your Day campaign
+  // from the agent's submitted listing, and the self-service route answers 410. The wizard is always the ordinary one,
+  // whatever the link says; the event-mode branches below are inert and kept only until they are removed.
+  const eventLink = false;
   const nzSwitchable = process.env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED === '1' && !eventLink;
   const [country, setCountry] = useState(() => (nzSwitchable || eventLink ? normalizeCountry(searchParams.get('country')) : 'AU'));
 

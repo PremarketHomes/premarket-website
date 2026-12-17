@@ -13,6 +13,7 @@ import { adminDb } from '../../../firebase/adminApp';
 import { sendEmail } from '../resendService';
 import { claim } from '../notificationService';
 import { eventDefinition, loadEvent } from './eventStore';
+import { isPublicStatus } from './eventPresentation';
 import { renderYourDayEmail } from './yourdayEmailLayout';
 
 const fmtDay = (ms, country) => (Number.isFinite(ms) ? new Intl.DateTimeFormat(country === 'NZ' ? 'en-NZ' : 'en-AU', {
@@ -72,6 +73,7 @@ export function renderPasswordRecovery(ctx, def = eventDefinition('yourday-2027'
  */
 export async function sendActivationInvitationOnce({ eventId, uid, email, firstName, officeName, country, url, expiresAtMs, existingAccount, key }) {
   const config = await loadEvent(adminDb, eventId);
+  if (!isPublicStatus(config.status)) return { sent: false, reason: 'event-not-public' };
   if (config.notifications?.activationInvitation !== true) return { sent: false, reason: 'type-off' };
   const logId = `event__${eventId}__activationInvitation__${uid}__${String(key || '').slice(0, 24)}`;
   const logRef = adminDb.collection('emailLog').doc(logId);

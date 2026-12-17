@@ -11,6 +11,7 @@ import {
 import { allocationView, reconcileLedger, placeSummary, ensurePlaces } from './eventLedger';
 import { loadEventCampaigns, publicFigures } from './eventMetrics';
 import { participantView } from './eventParticipants';
+import { isPublicStatus } from './eventPresentation';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const nameOf = (u) => (u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email || 'Unknown' : 'Unknown');
@@ -274,6 +275,15 @@ export async function updateEventSettings(db, { eventId, patch, actorUid }) {
     const changes = {};
     if (patch.status !== undefined) {
       if (!EVENT_STATUSES.includes(patch.status)) throw new EventError('Unknown status', 400, 'invalid');
+      // Leaving the private presentation ('draft', 'preview') for any public status is the official launch: it opens
+      // the page to everyone and lets agents register. It needs its own explicit confirmation, separate from every
+      // other setting, so it can never happen by accident.
+      // Any move from a non-public status ('draft', 'preview' or 'archived') to a public one counts as the launch.
+      const from = EVENT_STATUSES.includes(current.status) ? current.status : 'draft';
+      if (!isPublicStatus(from) && isPublicStatus(patch.status)) {
+        if (patch.confirmPublicLaunch !== true) throw new EventError('Opening the event to the public needs explicit confirmation.', 409, 'confirm-public-launch');
+        changes.publicLaunch = { from, to: patch.status };
+      }
       next.status = patch.status; changes.status = patch.status;
     }
     if (patch.sponsorship) {

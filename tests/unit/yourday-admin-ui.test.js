@@ -407,3 +407,87 @@ describe('event console writes', () => {
     expect(mocks.authFetch).not.toHaveBeenCalled();
   });
 });
+
+/* ───────────── presentation phase: status control, presentation links, founder alerts ───────────── */
+
+const { transitions, PUBLIC_LAUNCH_PHRASE } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/OverviewTab');
+const { default: PresentationTab } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/PresentationTab');
+const { default: FounderAlertsPanel } = await import('../../src/app/dashboard/admin/events/[eventId]/tabs/FounderAlertsPanel');
+
+describe('presentation phase controls', () => {
+  const withStatus = (status) => { const fx = adminFixture(); return { ...fx.summary, event: { ...fx.summary.event, status } }; };
+
+  it('status transitions: draft → presentation → (typed) public launch; public never returns to the presentation', () => {
+    expect(transitions('draft')).toEqual(['preview']);
+    expect(transitions('preview')).toEqual(['launch', 'draft']);
+    expect(transitions('open')).toEqual(['paused', 'closed']);
+    expect(transitions('paused')).toEqual(['open', 'closed']);
+    expect(transitions('closed')).toEqual(['open']);
+    expect(PUBLIC_LAUNCH_PHRASE).toBe('OPEN YOUR DAY');
+  });
+
+  it('opening to the public needs the typed phrase, and sends confirmPublicLaunch', async () => {
+    const api = { patch: vi.fn(async () => ({})), submissions: vi.fn(async () => ({ counts: {} })) };
+    render(withToasts(createElement(OverviewTab, { api, summary: withStatus('preview'), onChanged: vi.fn(), goTo: vi.fn() })));
+    expect(screen.getByTestId('status-private-note').textContent).toMatch(/Private presentation/);
+    fireEvent.click(screen.getByTestId('status-launch'));
+    // The dialog's button (the last one with this name; the first is the status control that opened it).
+    const confirm = (await screen.findAllByRole('button', { name: 'Open to the public' })).at(-1);
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('launch-phrase'), { target: { value: 'open your day' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('launch-phrase'), { target: { value: 'OPEN YOUR DAY' } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith({ status: 'open', confirmPublicLaunch: true }));
+  });
+
+  it('starting the presentation and hiding send plain status changes (no launch confirmation)', async () => {
+    const api = { patch: vi.fn(async () => ({})), submissions: vi.fn(async () => ({ counts: {} })) };
+    render(withToasts(createElement(OverviewTab, { api, summary: withStatus('draft'), onChanged: vi.fn(), goTo: vi.fn() })));
+    fireEvent.click(screen.getByTestId('status-preview'));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Start private presentation' })).at(-1));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith({ status: 'preview' }));
+  });
+
+  it('a presentation link is shown once after creating it; revoking asks first', async () => {
+    const link = { linkId: 'a1b2c3d4e5f60718', label: 'Harcourts leadership', organisation: 'Harcourts', status: 'active', expiresAt: '2027-01-16T00:00:00Z', lastOpenedAt: null, openCount: 0 };
+    const api = {
+      presentation: vi.fn(async () => ({ links: [link] })),
+      presentationAction: vi.fn(async (b) => (b.action === 'create' ? { url: 'https://premarket.homes/yourday/access/TOKEN_SHOWN_ONCE', link } : { revoked: true })),
+    };
+    render(withToasts(createElement(PresentationTab, { api, eventId: 'yourday-2027', summary: withStatus('preview') })));
+    await screen.findByText('Harcourts leadership');
+    fireEvent.change(screen.getByTestId('presentation-label'), { target: { value: 'Harcourts leadership' } });
+    fireEvent.click(screen.getByTestId('presentation-create'));
+    await waitFor(() => expect(api.presentationAction).toHaveBeenCalledWith({ action: 'create', label: 'Harcourts leadership', organisation: '', days: 30 }));
+    expect((await screen.findByTestId('presentation-created')).textContent).toContain('TOKEN_SHOWN_ONCE');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText(/TOKEN_SHOWN_ONCE/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke link' }));
+    await waitFor(() => expect(api.presentationAction).toHaveBeenCalledWith({ action: 'revoke', linkId: link.linkId }));
+  });
+
+  it('no link can be created while the event is hidden (draft)', async () => {
+    const api = { presentation: vi.fn(async () => ({ links: [] })), presentationAction: vi.fn() };
+    render(withToasts(createElement(PresentationTab, { api, eventId: 'yourday-2027', summary: withStatus('draft') })));
+    fireEvent.change(screen.getByTestId('presentation-label'), { target: { value: 'Someone' } });
+    expect(screen.getByTestId('presentation-create').disabled).toBe(true);
+  });
+
+  it('founder alerts: off by default, say nothing is sent while private, save super admin recipients', async () => {
+    const api = {
+      notifySettings: vi.fn(async () => ({ enabled: false, recipientUids: [], superAdmins: [{ uid: 'luke', name: 'Luke', email: 'l•••@example.com' }, { uid: 'phil', name: 'Phil', email: 'p•••@example.com' }], thresholds: [50, 75, 90, 100], eventStatus: 'preview', sending: false })),
+      notifyAction: vi.fn(async () => ({})),
+    };
+    render(withToasts(createElement(FounderAlertsPanel, { api })));
+    expect((await screen.findByTestId('founder-alerts-private')).textContent).toMatch(/no alert is sent until it opens/);
+    expect(screen.getByTestId('founder-alerts-state').textContent).toBe('Off');
+    fireEvent.click(screen.getByLabelText(/Luke/));
+    fireEvent.click(screen.getByLabelText(/Phil/));
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByTestId('founder-alerts-save'));
+    await waitFor(() => expect(api.notifyAction).toHaveBeenCalledWith({ action: 'save', enabled: true, recipientUids: ['luke', 'phil'] }));
+  });
+});

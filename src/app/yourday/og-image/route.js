@@ -4,6 +4,8 @@ import path from 'node:path';
 import { eventsEnabled } from '../../api/services/environmentGuard';
 import { YOURDAY } from '../../utils/events/yourday';
 import { sponsorshipView, heroOffer, HERO_HEADLINE } from '../_lib/landing';
+import { accessForCookie } from '../_lib/access';
+import { PRESENTATION_COOKIE } from '../../api/services/events/eventPresentation';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -17,8 +19,11 @@ const PRIVATE_HEADERS = {
   'Cache-Control': 'private, no-store',
 };
 
-export async function GET() {
+export async function GET(request) {
   if (!eventsEnabled()) return new Response('Not Found', { status: 404, headers: PRIVATE_HEADERS });
+  // Route handlers are outside the /yourday layout, so the presentation gate is applied here too.
+  const cookieToken = request?.cookies?.get?.(PRESENTATION_COOKIE)?.value || null;
+  if (!(await accessForCookie(cookieToken)).allowed) return new Response('Not Found', { status: 404, headers: PRIVATE_HEADERS });
 
   const pm = await readFile(path.join(process.cwd(), 'public', 'brand', 'premarket-on-dark.png'));
   const pmUri = `data:image/png;base64,${pm.toString('base64')}`;

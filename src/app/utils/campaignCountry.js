@@ -17,6 +17,13 @@ export const countryOf = (property) => normalizeCountry(property?.country);
 
 export const isNewZealand = (country) => normalizeCountry(country) === 'NZ';
 
+/**
+ * New Zealand campaigns switched on for this deployment (NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED=1: staging only; off in
+ * production). On the server this is read at run time. Billing relies on it: a campaign's `country` field is written by
+ * its owner, so while New Zealand campaigns are off it must never change how a campaign is billed.
+ */
+export const nzCampaignsEnabled = (env = process.env) => env.NEXT_PUBLIC_NZ_CAMPAIGNS_ENABLED === '1';
+
 /** AU -> AUD, NZ -> NZD, anything else -> AUD. */
 export const currencyForCountry = (country) => (isNewZealand(country) ? 'NZD' : 'AUD');
 
