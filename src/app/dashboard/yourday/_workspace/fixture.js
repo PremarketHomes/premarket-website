@@ -121,7 +121,7 @@ function campaign(country, createdAtMs) {
 const OPEN = new Set(['received', 'importing', 'review', 'needs_info', 'reserved', 'waitlisted']);
 
 /** An AgentSubmission (submissions-contract.md) for the fixture. */
-function submission({ id, path, status, submittedAtMs, address = null, infoRequest = null, reply = null, campaignOf = null, importDone = true }) {
+function submission({ id, path, status, submittedAtMs, address = null, infoRequest = null, reply = null, campaignOf = null, importDone = true, reviewDone = true }) {
   const url = `https://office.example.com/listing/${path}`;
   const camp = campaignOf ? CAMPAIGNS[campaignOf] : null;
   return {
@@ -130,7 +130,12 @@ function submission({ id, path, status, submittedAtMs, address = null, infoReque
     host: 'office.example.com',
     submittedAt: iso(submittedAtMs),
     status,
-    agentStatus: agentStatusOf({ status, import: importDone ? { status: 'done', missing: [] } : { status: 'running', missing: [] } }),
+    agentStatus: agentStatusOf({
+      status,
+      import: importDone ? { status: 'done', missing: [] } : { status: 'running', missing: [] },
+      // A review Premarket has completed (price basis, content reuse and auction confirmed).
+      review: reviewDone ? { priceBasis: { amount: 1, rulesReviewed: true }, contentRightsConfirmed: true, auctionConfirmed: true } : null,
+    }),
     address,
     infoRequest,
     reply,

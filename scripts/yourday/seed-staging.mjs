@@ -475,8 +475,11 @@ async function main() {
     ...activation, '',
     `Leaderboard privacy examples: ${LEADERBOARD_OFF_UID} (leaderboard switched off on their account) and ${EARLIER_TERMS_UID} (earlier terms, did not opt in) are counted in totals but never named.`, '',
     `Property submissions: ${JSON.stringify(byStatus)}. Fixture listing links for a live "Submit Property" demo (synthetic pages, staging only):`,
-    '  https://listings.yourday-demo.invalid/au/yd-demo-1003   https://listings.yourday-demo.invalid/au/yd-demo-1004',
-    '  https://listings.yourday-demo.invalid/nz/yd-demo-2002   https://listings.yourday-demo.invalid/nz/yd-demo-2003',
+    '  Complete AU listing (submit as Sarah, then approve as the admin):  https://listings.yourday-demo.invalid/au/yd-demo-1005',
+    '  Complete NZ listing (submit as Tama):                              https://listings.yourday-demo.invalid/nz/yd-demo-2002',
+    '  Partial NZ listing (OpenGraph only, rooms missing; as Tama):      https://listings.yourday-demo.invalid/nz/yd-demo-2003',
+    '  Sparse AU listing (no photos: shows "Request information"):       https://listings.yourday-demo.invalid/au/yd-demo-1003',
+    '  No listing data (falls back to "prepared by Premarket"):          https://listings.yourday-demo.invalid/au/yd-demo-1004',
     '  (1001, 1002 and 2001 are already in the queue; any other website goes to "prepared by Premarket".)', '',
   ].join('\n');
   if (args.logins) { fs.writeFileSync(args.logins, text, { mode: 0o600 }); console.log(`Logins written to ${args.logins}`); } else console.log(text);

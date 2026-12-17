@@ -469,7 +469,7 @@ export function fixtureEmailPreview(sub) {
     ? [['Buyer page', links.buyer], ['Email link (for your CRM email)', links.email], ['SMS link (for your CRM SMS)', links.sms]]
       .map(([label, href]) => `<tr><td style="padding:6px 0;font:14px Arial,sans-serif;color:#0b1b33"><strong>${esc(label)}</strong><br><a href="${esc(href)}" style="color:#006a9e">${esc(href)}</a></td></tr>`).join('')
     : '<tr><td style="padding:6px 0;font:14px Arial,sans-serif;color:#475569">Your buyer, email and SMS links are created the moment Premarket approves the campaign.</td></tr>';
-  const subject = `Your Your Day campaign is ready: ${address}`;
+  const subject = `Your Day: your campaign is ready for ${address}`;
   const html = `<!DOCTYPE html><html><body style="margin:0;background:#f1f5f9">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;overflow:hidden">

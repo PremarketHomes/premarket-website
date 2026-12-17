@@ -39,14 +39,16 @@ export const AGENT_STATUS = Object.freeze({
 });
 
 /**
- * The agent-facing status key for a stored submission. `review` reads "Awaiting sponsorship approval" once the
- * import is complete with nothing missing, otherwise "Under review".
+ * The agent-facing status key for a stored submission. `review` reads "Awaiting sponsorship approval" only once
+ * Premarket's reviewer has confirmed the price basis, the content reuse and the auction details (an import alone,
+ * however complete, still needs that check), otherwise "Under review".
  */
 export function agentStatusKey(sub) {
+  const r = sub?.review;
   switch (sub?.status) {
     case 'received': return 'received';
     case 'importing': return 'importing';
-    case 'review': return sub?.import?.status === 'done' && (sub?.import?.missing || []).length === 0 ? 'awaiting_approval' : 'under_review';
+    case 'review': return r?.priceBasis?.amount && r?.priceBasis?.rulesReviewed === true && r?.contentRightsConfirmed === true && r?.auctionConfirmed === true ? 'awaiting_approval' : 'under_review';
     case 'needs_info': return 'needs_info';
     case 'reserved': return 'reserved';
     case 'waitlisted': return 'waitlisted';

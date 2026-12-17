@@ -93,6 +93,35 @@ export const FIXTURE_PAGES = Object.freeze({
     body: '<h1>A lovely home</h1><p>Synthetic page with no structured listing data. Call us for details.</p>',
   }),
 
+  // AU, auction, complete, VIC (kept free for a live "Submit Property → approve" demonstration)
+  'yd-demo-1005': page({
+    title: '9 Silver Wattle Court, Camberwell VIC 3124 (synthetic)',
+    head: ld({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'RealEstateListing',
+          name: 'Light-filled family home near the park (synthetic demonstration listing)',
+          description: '<p>Synthetic demonstration listing for the proposed Harcourts Your Day partnership concept. Not a real property.</p><p>Three bedrooms plus a study, two bathrooms and an open-plan living area opening to a private garden.</p>',
+          url: 'https://listings.yourday-demo.invalid/au/yd-demo-1005',
+          image: PHOTOS_B,
+          offers: { '@type': 'Offer', description: 'Auction' },
+          offeredBy: [agent('Jordan Lee (synthetic)', '0491 570 158', 'jordan.lee@example.com'), office('Harcourts Demo Camberwell (synthetic)', '0491 570 159')],
+          additionalProperty: [room('Car spaces', 1), room('Property type', 'House')],
+          about: {
+            '@type': 'SingleFamilyResidence',
+            numberOfBedrooms: 3,
+            numberOfBathroomsTotal: 2,
+            address: { '@type': 'PostalAddress', streetAddress: '9 Silver Wattle Court', addressLocality: 'Camberwell', addressRegion: 'VIC', postalCode: '3124', addressCountry: 'AU' },
+            geo: { '@type': 'GeoCoordinates', latitude: -37.8389, longitude: 145.0717 },
+          },
+        },
+        { '@type': 'Event', name: 'Auction', startDate: '2027-03-27T11:00:00+11:00', location: { '@type': 'Place', name: 'On site' } },
+      ],
+    }),
+    body: '<h1>9 Silver Wattle Court, Camberwell (synthetic)</h1>',
+  }),
+
   // NZ, auction, Auckland
   'yd-demo-2001': page({
     title: '22 Kōwhai Street, Grey Lynn, Auckland 1021 (synthetic)',

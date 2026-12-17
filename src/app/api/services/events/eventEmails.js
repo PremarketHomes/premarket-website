@@ -69,7 +69,7 @@ function campaignReadyTemplate(ctx, def, { dash, value, support }) {
     paragraphs.push({ html: `<strong>Next coaching session:</strong> ${esc(ctx.nextWebinar.title)}, ${esc(fmtWebinar(ctx.nextWebinar))}. The join link is in your workspace.` });
   }
   return {
-    subject: `Your ${def.shortName} campaign is ready: ${shortAddressText(ctx.address) || 'your property'}`,
+    subject: `${def.shortName}: your campaign is ready for ${shortAddressText(ctx.address) || 'your property'}`,
     heading: 'Your campaign is ready',
     paragraphs,
     cta: { label: 'Open my Your Day dashboard', url: dash },
