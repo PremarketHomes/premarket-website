@@ -20,8 +20,8 @@ export async function generateMetadata() {
 
 /**
  * The leadership dashboard as Harcourts leadership would see it, filled with INVENTED synthetic data (the same fixture
- * the design review uses): no sign-in, no API call, no production data of any kind. Only for visitors holding a live
- * presentation link, in any phase of the event.
+ * the design review uses): no sign-in, no API call, no production data of any kind. Available to anyone while the
+ * event is the presentation ('preview'); once the event is public, real leaders use the signed-in dashboard instead.
  */
 export default async function YourDayLeadershipDemoPage() {
   if (!eventsEnabled()) notFound();

@@ -4,19 +4,21 @@ Proposed partnership concept: subject to Harcourts approval (including all Harco
 public offer.
 
 ## Production presentation (premarket.homes, for Harcourts leadership)
-The event runs in production as a private presentation (status `preview`). Use it for anything shown to Harcourts.
+The event runs in production as the presentation (status `preview`). Use it for anything shown to Harcourts.
 
-1. Create a personal link for each viewer: Admin › Your Day › **Presentation** › name › Create link › Copy. It is shown
-   once; send it yourself. (Never send founder logins or Vercel bypass links.)
-2. The viewer opens the link → `https://premarket.homes/yourday`: the offer (approximately A$20,000; exactly 100 ×
-   A$199 = A$19,900; $0 to pay), how it works, coaching, the "Private presentation" band. Register / Activate show
-   "opens once the partnership is approved" (no form, no account, no email).
+1. Share the one URL, `https://premarket.homes/yourday`, by email, text or in the proposal (Admin › Your Day ›
+   **Presentation** › Copy link). No sign-in, no personal link, no expiry; search engines don't index it. (Never send
+   founder logins or Vercel bypass links.)
+2. The viewer sees the offer (approximately A$20,000; exactly 100 × A$199 = A$19,900; $0 to pay), how it works,
+   coaching, and the "Proposed partnership, pending Harcourts approval" band. Register / Activate show "opens once the
+   partnership is approved" (no form, no account, no email).
 3. **Leadership dashboard demo** (button in the header, hero and closing section) → `/yourday/demo/leadership`: the
    leadership dashboard with invented agents, offices and figures (labelled "Demonstration" and "Synthetic
    demonstration data"); ALL / Australia / New Zealand views; Leading Your Day Agents. No real data is reachable.
 4. Premarket side (super admins, your own login): Admin › Your Day: Overview (status, 100 places), Property
-   submissions, Presentation (links and when each was last opened), Settings (founder alerts, off).
-5. Afterwards: revoke links you no longer need (Presentation tab). Overview › "Hide (back to draft)" stops every link.
+   submissions, Presentation (the URL to copy), Settings (founder alerts, off).
+5. To take the page down at any time: Overview › "Hide (back to draft)" (a 404 for everyone; "Show presentation" brings
+   it back).
 
 For the full agent journey (activation, submitting a property, review and approval, campaign-ready email, workspace)
 use the staging demonstration below: production has no agents taking part until the event opens.

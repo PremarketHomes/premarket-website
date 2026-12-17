@@ -15,9 +15,9 @@ export const metadata = { robots: YOURDAY_ROBOTS };
 export const viewport = { themeColor: YOURDAY.brand.navy };
 
 /**
- * Harcourts Your Day 2027: a proposed partnership concept. Every page under /yourday is a 404 unless EVENTS_ENABLED=1,
- * and, while the event is a private presentation ('draft' or 'preview'), unless the visitor holds a live presentation
- * link (_lib/access.js). Each page checks the gate too, so no page depends on this layout alone.
+ * Harcourts Your Day 2027: a proposed partnership concept. Every page under /yourday is a 404 unless EVENTS_ENABLED=1
+ * and the event is showing ('preview', the presentation: anyone, no sign-in) or public; 'draft' and 'archived' are a 404
+ * (_lib/access.js). Each page checks the gate too, so no page depends on this layout alone. Never indexed.
  */
 export default async function YourDayLayout({ children }) {
   if (!eventsEnabled()) notFound();

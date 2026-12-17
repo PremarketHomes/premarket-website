@@ -52,7 +52,7 @@ function useLiveEvent() {
 const STATUS_PILL = { open: 'Registration open', preview: 'Registration opening soon', paused: 'Registration paused', closed: 'Registration closed' };
 
 /**
- * `presentation`: the event is still a private presentation ('draft' or 'preview', decided on the server). The page
+ * `presentation`: the event is still the presentation of a proposal ('preview', decided on the server). The page
  * says so, and the leadership buttons open the leadership dashboard demonstration (synthetic data) instead of sign-in.
  */
 export default function YourDayLanding({ presentation = false }) {
@@ -86,7 +86,7 @@ export default function YourDayLanding({ presentation = false }) {
         <div role="note" className="border-b border-(--yd-gold)/40 bg-[#fbf6e6] text-(--yd-navy)" data-testid="yd-presentation-band">
           <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <p className="leading-snug">
-              <span className="font-semibold">Private presentation.</span> Prepared for Harcourts leadership&rsquo;s review. Registration
+              <span className="font-semibold">Proposed partnership, pending Harcourts approval.</span> Registration
               has not opened and no agent can take part until Harcourts approves the partnership.
             </p>
             <Link href={DEMO_LEADERSHIP_PATH} className="inline-flex shrink-0 items-center gap-1.5 font-semibold underline decoration-1 underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--yd-navy) rounded-sm">

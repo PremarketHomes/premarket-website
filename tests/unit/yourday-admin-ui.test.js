@@ -429,7 +429,7 @@ describe('presentation phase controls', () => {
   it('opening to the public needs the typed phrase, and sends confirmPublicLaunch', async () => {
     const api = { patch: vi.fn(async () => ({})), submissions: vi.fn(async () => ({ counts: {} })) };
     render(withToasts(createElement(OverviewTab, { api, summary: withStatus('preview'), onChanged: vi.fn(), goTo: vi.fn() })));
-    expect(screen.getByTestId('status-private-note').textContent).toMatch(/Private presentation/);
+    expect(screen.getByTestId('status-private-note').textContent).toMatch(/anyone with the link can view.*Registration, activation, leadership invitations, event emails and founder alerts stay off/);
     fireEvent.click(screen.getByTestId('status-launch'));
     // The dialog's button (the last one with this name; the first is the status control that opened it).
     const confirm = (await screen.findAllByRole('button', { name: 'Open to the public' })).at(-1);
@@ -446,34 +446,20 @@ describe('presentation phase controls', () => {
     const api = { patch: vi.fn(async () => ({})), submissions: vi.fn(async () => ({ counts: {} })) };
     render(withToasts(createElement(OverviewTab, { api, summary: withStatus('draft'), onChanged: vi.fn(), goTo: vi.fn() })));
     fireEvent.click(screen.getByTestId('status-preview'));
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Start private presentation' })).at(-1));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Show presentation' })).at(-1));
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith({ status: 'preview' }));
   });
 
-  it('a presentation link is shown once after creating it; revoking asks first', async () => {
-    const link = { linkId: 'a1b2c3d4e5f60718', label: 'Harcourts leadership', organisation: 'Harcourts', status: 'active', expiresAt: '2027-01-16T00:00:00Z', lastOpenedAt: null, openCount: 0 };
-    const api = {
-      presentation: vi.fn(async () => ({ links: [link] })),
-      presentationAction: vi.fn(async (b) => (b.action === 'create' ? { url: 'https://premarket.homes/yourday/access/TOKEN_SHOWN_ONCE', link } : { revoked: true })),
-    };
-    render(withToasts(createElement(PresentationTab, { api, eventId: 'yourday-2027', summary: withStatus('preview') })));
-    await screen.findByText('Harcourts leadership');
-    fireEvent.change(screen.getByTestId('presentation-label'), { target: { value: 'Harcourts leadership' } });
-    fireEvent.click(screen.getByTestId('presentation-create'));
-    await waitFor(() => expect(api.presentationAction).toHaveBeenCalledWith({ action: 'create', label: 'Harcourts leadership', organisation: '', days: 30 }));
-    expect((await screen.findByTestId('presentation-created')).textContent).toContain('TOKEN_SHOWN_ONCE');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByText(/TOKEN_SHOWN_ONCE/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke link' }));
-    await waitFor(() => expect(api.presentationAction).toHaveBeenCalledWith({ action: 'revoke', linkId: link.linkId }));
-  });
-
-  it('no link can be created while the event is hidden (draft)', async () => {
-    const api = { presentation: vi.fn(async () => ({ links: [] })), presentationAction: vi.fn() };
-    render(withToasts(createElement(PresentationTab, { api, eventId: 'yourday-2027', summary: withStatus('draft') })));
-    fireEvent.change(screen.getByTestId('presentation-label'), { target: { value: 'Someone' } });
-    expect(screen.getByTestId('presentation-create').disabled).toBe(true);
+  it('the Presentation tab gives one plain public URL to copy (no personal links, tokens or expiry)', () => {
+    render(withToasts(createElement(PresentationTab, { eventId: 'yourday-2027', summary: withStatus('preview') })));
+    expect(screen.getByTestId('presentation-url').textContent).toBe('https://premarket.homes/yourday');
+    expect(screen.getByTestId('presentation-mode').textContent).toMatch(/Anyone with the link can view/);
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Leadership demo/ }).getAttribute('href')).toBe('/yourday/demo/leadership');
+    expect(document.body.textContent).not.toMatch(/Revoke|expires|personal link/i);
+    cleanup();
+    render(withToasts(createElement(PresentationTab, { eventId: 'yourday-2027', summary: withStatus('draft') })));
+    expect(screen.getByTestId('presentation-mode').textContent).toMatch(/Hidden/);
   });
 
   it('founder alerts: off by default, say nothing is sent while private, save super admin recipients', async () => {

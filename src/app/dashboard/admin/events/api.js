@@ -65,8 +65,6 @@ export function eventApi(eventId) {
     coaching: () => req('/coaching'),
     coachingAction: (body) => req('/coaching', { method: 'POST', body }),
     offices: () => req('/offices'),
-    presentation: () => req('/presentation'),
-    presentationAction: (body) => req('/presentation', { method: 'POST', body }),
     notifySettings: () => req('/notifications'),
     notifyAction: (body) => req('/notifications', { method: 'POST', body }),
   };
@@ -133,8 +131,6 @@ export function fixtureApi(fx) {
     coaching: () => copy(fx.coaching || { webinars: [], resources: [] }),
     coachingAction: write,
     offices: () => copy(fx.offices || { offices: [], totals: {} }),
-    presentation: () => copy({ links: [] }),
-    presentationAction: write,
     notifySettings: () => copy({ enabled: false, recipients: [], superAdmins: [], thresholds: [50, 75, 90, 100], eventStatus: 'preview' }),
     notifyAction: write,
   };

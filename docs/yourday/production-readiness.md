@@ -1,14 +1,16 @@
 # Harcourts Your Day 2027: production-readiness checklist
 
-**Status (17 Dec 2026):** Luke approved the build and a controlled **production presentation launch**. The event runs in
-production as a private presentation (`preview`): `/yourday` opens only through personal presentation links (console ›
-Presentation), registration / activation / leadership accounts / event emails / founder alerts are all off, and the
-leadership demonstration (`/yourday/demo/leadership`) shows invented data only. Opening to the public (Gate 5) needs
+**Status (17 Dec 2026):** Luke approved the build and a controlled **production presentation launch**, then (same day)
+one clean public URL in place of personal links. The event runs in production as the presentation (`preview`):
+anyone can open `https://premarket.homes/yourday` without signing in (never indexed: noindex meta, `X-Robots-Tag`, not
+in the sitemap); it is marked "Proposed partnership, pending Harcourts approval"; registration / activation /
+leadership accounts / event emails / founder alerts are all off, and the leadership demonstration
+(`/yourday/demo/leadership`) shows invented data only. Opening to the public (Gate 5) needs
 Harcourts' approval of the partnership and Luke's final activation approval, then the typed confirmation in the console
 (Overview › Open to the public › "OPEN YOUR DAY"; the server refuses the change without `confirmPublicLaunch: true`).
 
-Event statuses: `draft` = hidden from everyone (links included); `preview` = private presentation (link holders only);
-`open` / `paused` / `closed` = public; `archived` = gone.
+Event statuses: `draft` = hidden from everyone; `preview` = the presentation (anyone with the URL; nobody can take
+part); `open` / `paused` / `closed` = public; `archived` = gone.
 
 ## Gate 0 — Commercial and Harcourts approvals (outside engineering)
 - [ ] Harcourts approves the partnership, the branding (logo, name usage, colours, "Powered by Premarket", emails,
@@ -84,14 +86,15 @@ Event statuses: `draft` = hidden from everyone (links included); `preview` = pri
 - [ ] Production env (Production only, never Preview): `EVENTS_ENABLED=1`, `NEXT_PUBLIC_EVENTS_ENABLED=1`. Preview
       deployments point at live data, so they keep events off.
 - [ ] Indexes deployed (additive); rules unchanged (the event collections are server-only under default deny).
-- [ ] Console › Overview › Start private presentation (`preview`): creates the event document and the 100 places.
-- [ ] Console › Presentation: a personal link per recipient (shown once; revocable; 1–90 days). Never in the repo.
+- [ ] Console › Overview › Show presentation (`preview`): creates the event document and the 100 places.
+- [ ] Console › Presentation: the one URL to share (`https://premarket.homes/yourday`). Personal links were withdrawn
+      17 Dec 2026; an old `/yourday/access/…` link just redirects to `/yourday` and clears its cookie.
 - [ ] Founder alerts (Settings): recipients chosen, switch left OFF; nothing is sent while private anyway.
-- Privacy of the private phase (independent review, 17 Dec): page metadata (titles, descriptions) is gated like the
-  pages, so client-navigation (RSC) payloads carry nothing without a link; every move from a non-public status
-  (archived included) to a public one needs the typed confirmation; Sentry strips the presentation token (link path
-  and `yd_presentation` cookie) and the activation token from every event (`src/app/utils/sentryScrub.js`).
-  Vercel's own request logs still record request paths: treat log access as access to live links (revoke if needed).
+- Privacy (independent review, 17 Dec): page metadata (titles, descriptions) is gated like the pages, so a hidden
+  event's client-navigation (RSC) payloads carry nothing; every move from a non-public status (archived included) to
+  a public one needs the typed confirmation; Sentry strips old presentation-link paths, the `yd_presentation` cookie
+  and the activation token from every event (`src/app/utils/sentryScrub.js`). The public pages show aggregate,
+  anonymous figures and synthetic demo data only (no buyer, vendor or agent details).
 
 ## Gate 5 — Go live (Harcourts approval in writing + Luke's final activation approval)
 - [ ] Manual photo upload fallback built and released (see Gate 2).

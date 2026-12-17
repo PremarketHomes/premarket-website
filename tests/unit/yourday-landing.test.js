@@ -28,18 +28,18 @@ vi.mock('next/image', () => ({ default: ({ alt }) => React.createElement('img', 
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }) => React.createElement('a', { href, ...r }, children) }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NEXT_NOT_FOUND'); } }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ host: 'localhost:3410' }) }));
-// Who may see the pages (the event's status + the visitor's presentation link): set per test. The real check is covered
-// in yourday-presentation.test.js; here the pages are tested against its answer. The mock keeps the EVENTS_ENABLED gate.
+// Who may see the pages (decided by the event's status alone): set per test. The real check is covered in
+// yourday-presentation.test.js; here the pages are tested against its answer. The mock keeps the EVENTS_ENABLED gate.
 let ydAccess;
 const OPEN_ACCESS = Object.freeze({ allowed: true, private: false, presentation: false, status: 'open' });
 const PRESENTATION_ACCESS = Object.freeze({ allowed: true, private: true, presentation: true, status: 'preview' });
-const NO_ACCESS = Object.freeze({ allowed: false, private: true, presentation: false, status: 'preview' });
+const NO_ACCESS = Object.freeze({ allowed: false, private: true, presentation: false, status: 'draft' });
 vi.mock('../../src/app/yourday/_lib/access', () => {
   const on = () => process.env.EVENTS_ENABLED === '1';
   const none = { allowed: false, private: true, presentation: false, status: null };
   return {
     yourDayAccess: async () => (on() ? ydAccess : none),
-    accessForCookie: async () => (on() ? ydAccess : none),
+    yourDayAccessNow: async () => (on() ? ydAccess : none),
     yourDayDashboardsOpen: async () => on() && !ydAccess.private,
   };
 });
@@ -381,7 +381,7 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
     ['/yourday', () => import('../../src/app/yourday/page.js')],
     ['/yourday/register', () => import('../../src/app/yourday/register/page.js')],
     ['/yourday/terms', () => import('../../src/app/yourday/terms/page.js')],
-  ])('%s is a 404 with neutral metadata unless EVENTS_ENABLED=1, and while private unless the visitor has a presentation link', async (_path, load) => {
+  ])('%s is a 404 with neutral metadata unless EVENTS_ENABLED=1 and the event is showing; during the presentation anyone sees it', async (_path, load) => {
     const mod = await load();
     expect(mod.dynamic).toBe('force-dynamic');
     await expect(mod.default()).rejects.toThrow('NEXT_NOT_FOUND');
@@ -389,8 +389,8 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
     process.env.EVENTS_ENABLED = '1';
     await expect(mod.default()).resolves.toBeTruthy();
     expect((await mod.generateMetadata()).robots).toBe(YOURDAY_ROBOTS);
-    // Private presentation: no link → 404 and neutral metadata (metadata is computed apart from the page and is sent
-    // in client-navigation payloads); with a live link → the page.
+    // Hidden ('draft'): 404 and neutral metadata (metadata is computed apart from the page and is sent in
+    // client-navigation payloads); the presentation ('preview'): the page, for anyone.
     ydAccess = NO_ACCESS;
     await expect(mod.default()).rejects.toThrow('NEXT_NOT_FOUND');
     expect(await mod.generateMetadata()).toEqual(DISABLED_METADATA);
@@ -419,14 +419,14 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
       expect(m, p).toEqual(DISABLED_METADATA);
       expect(JSON.stringify(m), p).not.toMatch(/Your Day|Harcourts|19,900/);
     }
-    // The demo needs a presentation link even once the event is public.
+    // The demo is for the presentation only: once the event is public, real leaders sign in instead.
     ydAccess = OPEN_ACCESS;
     expect(await (await import('../../src/app/yourday/demo/leadership/page.js')).generateMetadata()).toEqual(DISABLED_METADATA);
     ydAccess = PRESENTATION_ACCESS;
     expect((await (await import('../../src/app/yourday/demo/leadership/page.js')).generateMetadata()).title.absolute).toMatch(/Leadership dashboard demonstration/);
   });
 
-  it('the layout and the preview image are gated too (events off, and private without a link)', async () => {
+  it('the layout and the preview image are gated too (events off, and hidden)', async () => {
     const layout = await import('../../src/app/yourday/layout.js');
     await expect(layout.default({ children: null })).rejects.toThrow('NEXT_NOT_FOUND');
     const og = await import('../../src/app/yourday/og-image/route.js');
@@ -436,12 +436,15 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
     process.env.EVENTS_ENABLED = '1';
     ydAccess = NO_ACCESS;
     await expect(layout.default({ children: null })).rejects.toThrow('NEXT_NOT_FOUND');
-    expect((await og.GET({ cookies: { get: () => undefined } })).status).toBe(404);
+    expect((await og.GET()).status).toBe(404);
     ydAccess = PRESENTATION_ACCESS;
     await expect(layout.default({ children: null })).resolves.toBeTruthy();
+    const shown = await og.GET();
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get('x-robots-tag')).toMatch(/noindex/);
   });
 
-  it('while private, register and activate show the presentation notice (no form), and the landing links the demo', async () => {
+  it('during the presentation, register and activate show the notice (no form), and the landing links the demo', async () => {
     process.env.EVENTS_ENABLED = '1';
     ydAccess = PRESENTATION_ACCESS;
     const { default: RegisterPage } = await import('../../src/app/yourday/register/page.js');
@@ -457,7 +460,8 @@ describe('metadata and the EVENTS_ENABLED gate', () => {
     cleanup();
     const { default: LandingPage } = await import('../../src/app/yourday/page.js');
     render(await LandingPage());
-    expect(screen.getByTestId('yd-presentation-band').textContent).toMatch(/Private presentation/);
+    expect(screen.getByTestId('yd-presentation-band').textContent).toMatch(/Proposed partnership, pending Harcourts approval/);
+    expect(document.body.textContent).not.toMatch(/Private presentation|presented privately/);
     expect(screen.getByTestId('yd-header-leadership').getAttribute('href')).toBe('/yourday/demo/leadership');
     expect(screen.queryByRole('link', { name: /Leadership Login/ })).toBeNull();
   });

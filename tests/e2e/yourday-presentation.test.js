@@ -1,13 +1,12 @@
 /**
- * Your Day 2027 private presentation phase, END-TO-END against the local Firestore + Auth EMULATORS: personal
- * presentation links, the page/route access decision, the separate public-launch confirmation, founder alerts (off,
+ * Your Day 2027 presentation phase, END-TO-END against the local Firestore + Auth EMULATORS: the page/route access
+ * decision (status only: one public URL, no personal links), the separate public-launch confirmation, founder alerts (off,
  * private, on) and that nothing agent-facing or email-sending works while the event is private. Only the signed-in user
  * (verifyAuth / verifyAdmin) is faked. Refuses to run unless the emulators are on localhost.
  *
  *   npx firebase emulators:exec --only firestore,auth --project demo-premarket-e2e 'npx vitest run tests/e2e/yourday-presentation.test.js'
  */
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
-import crypto from 'node:crypto';
 
 const FS = process.env.FIRESTORE_EMULATOR_HOST;
 const ON = Boolean(FS && /^(localhost|127\.0\.0\.1)/.test(FS) && !process.env.FIREBASE_SERVICE_ACCOUNT && !process.env.FIREBASE_PROJECT_ID);
@@ -42,7 +41,6 @@ const { sendEventEmailOnce } = await import('../../src/app/api/services/events/e
 const { applyToEvent } = await import('../../src/app/api/services/events/eventParticipants');
 const { updateEventSettings } = await import('../../src/app/api/services/events/eventAdmin');
 const { PATCH: eventPatchRoute } = await import('../../src/app/api/admin/events/[eventId]/route');
-const presentationRoute = await import('../../src/app/api/admin/events/[eventId]/presentation/route');
 const notificationsRoute = await import('../../src/app/api/admin/events/[eventId]/notifications/route');
 const { GET: accessRoute } = await import('../../src/app/yourday/access/[token]/route');
 const { GET: publicRoute } = await import('../../src/app/api/events/[eventId]/public/route');
@@ -104,71 +102,40 @@ describe.skipIf(!ON)('Your Day private presentation (Firestore + Auth emulators)
   beforeEach(async () => { await clear(); await superAdmin('luke', 'luke@premarket.example'); await superAdmin('phil', 'phil@premarket.example'); });
   afterAll(async () => { await clear(); });
 
-  it('LINKS: created once (only a hash stored), open the event only while it is a presentation, revocable, expiring', async () => {
-    await updateEventSettings(db, { eventId: EV, actorUid: 'luke', patch: { status: 'preview' } });
-    const res = await presentationRoute.POST(req('POST', 'luke', { action: 'create', label: 'Harcourts leadership', organisation: 'Harcourts', days: 30 }), ctx());
-    expect(res.status).toBe(201);
-    const { url, link } = await res.json();
-    const token = url.split('/access/')[1];
-    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(link).toMatchObject({ label: 'Harcourts leadership', status: 'active', openCount: 0 });
-    // Only the hash is stored: no document contains the token.
-    const docs = await all(P.PRESENTATION_COLL);
-    expect(docs.map((d) => d.id)).toEqual([crypto.createHash('sha256').update(token).digest('hex')]);
-    expect(JSON.stringify(docs)).not.toContain(token);
-    // The list never shows a token or hash.
-    const listed = await (await presentationRoute.GET(req('GET', 'luke'), ctx())).json();
-    expect(JSON.stringify(listed)).not.toContain(token);
-    expect(JSON.stringify(listed)).not.toContain(docs[0].id);
-    // Not a super admin: refused.
-    await db.collection('users').doc('ava').set({ role: 'agent' });
-    expect((await presentationRoute.POST(req('POST', 'ava', { action: 'create', label: 'x' }), ctx())).status).toBe(403);
+  it('ACCESS: one public URL during the presentation (no sign-in, link or cookie); hidden and archived are a 404', async () => {
+    // Status alone decides.
+    expect(P.presentationAccess('preview')).toEqual({ allowed: true, private: true, presentation: true });
+    for (const s of ['open', 'paused', 'closed']) expect(P.presentationAccess(s)).toEqual({ allowed: true, private: false, presentation: false });
+    for (const s of ['draft', 'archived', undefined, 'bogus']) expect(P.presentationAccess(s).allowed).toBe(false);
 
-    // Without a link: the public route is a 404; with it: allowed (private).
+    // A missing event document is 'draft': hidden.
     expect((await publicRoute(cookieReq(null), ctx())).status).toBe(404);
-    expect((await publicRoute(cookieReq('A'.repeat(43)), ctx())).status).toBe(404);
-    expect((await publicRoute(cookieReq(token), ctx())).status).toBe(200);
-    // Opening the link: a 303 to /yourday with an httpOnly cookie; the open is recorded.
-    const opened = await accessRoute(new Request(`https://premarket.example${url.replace(/^https?:\/\/[^/]+/, '')}`), { params: Promise.resolve({ token }) });
+    await updateEventSettings(db, { eventId: EV, actorUid: 'luke', patch: { status: 'preview' } });
+    // The presentation: a visitor with no cookie and no sign-in gets the public summary.
+    const res = await publicRoute(cookieReq(null), ctx());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.event).toMatchObject({ id: EV, status: 'preview' });
+    expect(body.event.sponsorship.payableAmount).toBe(0);
+    // Nothing beyond the public view (no audit, roster, coaching join links or allocations).
+    expect(Object.keys(body.event).sort()).toEqual(['availability', 'countries', 'dates', 'datesPlaceholder', 'id', 'name', 'nextWebinar', 'placesRemaining', 'sponsorship', 'status']);
+
+    // An old personal link: just goes to /yourday and clears the old cookie; the value in it is never read.
+    const opened = await accessRoute(new Request(`https://premarket.example/yourday/access/${'A'.repeat(43)}`), { params: Promise.resolve({ token: 'A'.repeat(43) }) });
     expect(opened.status).toBe(303);
     expect(opened.headers.get('location')).toBe('https://premarket.example/yourday');
-    const setCookie = opened.headers.get('set-cookie');
-    expect(setCookie).toMatch(/yd_presentation=/);
-    expect(setCookie).toMatch(/HttpOnly/i);
-    expect(setCookie).toMatch(/Secure/i);
+    expect(opened.headers.get('set-cookie')).toMatch(/yd_presentation=;.*Max-Age=0/i);
     expect(opened.headers.get('referrer-policy')).toBe('no-referrer');
-    expect((await all(P.PRESENTATION_COLL))[0].openCount).toBe(1);
-    // A wrong token: a neutral page, no cookie.
-    const bad = await accessRoute(new Request('https://premarket.example/yourday/access/x'), { params: Promise.resolve({ token: 'B'.repeat(43) }) });
-    expect(bad.status).toBe(404);
-    expect(bad.headers.get('set-cookie')).toBeNull();
+    expect(await all('eventPresentationLinks')).toHaveLength(0);
 
-    // Hidden (draft): nobody, link holders included; the link itself opens nothing.
-    await setStatus('draft');
-    expect((await publicRoute(cookieReq(token), ctx())).status).toBe(404);
-    expect((await accessRoute(new Request('https://premarket.example/a'), { params: Promise.resolve({ token }) })).status).toBe(404);
-    await setStatus('preview');
-    expect((await publicRoute(cookieReq(token), ctx())).status).toBe(200);
-
-    // Revoked: stops at once (cookie or link).
-    expect((await presentationRoute.POST(req('POST', 'luke', { action: 'revoke', linkId: link.linkId }), ctx())).status).toBe(200);
-    expect((await publicRoute(cookieReq(token), ctx())).status).toBe(404);
-    expect((await accessRoute(new Request('https://premarket.example/a'), { params: Promise.resolve({ token }) })).status).toBe(404);
-
-    // Expired: no access.
-    const { path } = await P.createPresentationLink(db, { eventId: EV, label: 'Short', days: 1, actorUid: 'luke' });
-    const t2 = path.split('/access/')[1];
-    expect(await P.findPresentationLink(db, EV, t2)).not.toBeNull();
-    expect(await P.findPresentationLink(db, EV, t2, Date.now() + 2 * 864e5)).toBeNull();
-    expect((await P.presentationAccess(db, { eventId: EV, status: 'preview', cookieToken: t2, nowMs: Date.now() + 2 * 864e5 })).allowed).toBe(false);
-    // Bounds: 1 to 90 days, a name required.
-    await expect(P.createPresentationLink(db, { eventId: EV, label: 'x', days: 91, actorUid: 'luke' })).rejects.toThrow(/1 to 90 days/);
-    await expect(P.createPresentationLink(db, { eventId: EV, label: ' ', actorUid: 'luke' })).rejects.toThrow(/who the link is for/);
-    // Public: everyone, no link needed. Archived: nobody.
-    expect((await P.presentationAccess(db, { eventId: EV, status: 'open', cookieToken: null })).allowed).toBe(true);
-    expect((await P.presentationAccess(db, { eventId: EV, status: 'archived', cookieToken: t2 })).allowed).toBe(false);
-    const actions = (await all(COLL.audit)).map((a) => a.action);
-    expect(actions).toEqual(expect.arrayContaining(['presentation.link.create', 'presentation.link.revoke']));
+    // Hidden (draft) and archived: a 404 for everyone, old links included.
+    for (const s of ['draft', 'archived']) {
+      await setStatus(s);
+      expect((await publicRoute(cookieReq(null), ctx())).status).toBe(404);
+      expect((await accessRoute(new Request('https://premarket.example/a'), { params: Promise.resolve({ token: 'x' }) })).status).toBe(404);
+    }
+    // Personal links are gone (no way to create one).
+    expect(P.createPresentationLink).toBeUndefined();
   }, 60000);
 
   it('LAUNCH: leaving the presentation for a public status needs its own confirmation; nothing else can open the event', async () => {

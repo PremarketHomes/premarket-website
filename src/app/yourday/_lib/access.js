@@ -1,48 +1,41 @@
 /**
- * Who may see the Your Day pages on this request (server components and routes only).
+ * Who may see the Your Day pages on this request (server components and routes only). No sign-in, link or cookie is
+ * involved: the event's status decides (api/services/events/eventPresentation.js).
  *
  * - Events switched off (EVENTS_ENABLED unset): nobody (every page is a 404).
- * - Event private ('draft' or 'preview', the presentation phase before Harcourts approval): only visitors holding a live
- *   personal presentation link (the httpOnly cookie set by /yourday/access/{token}).
- * - Event public ('open', then 'paused' or 'closed'): everyone.
- * - 'archived', or the check itself failing: nobody.
+ * - 'preview' (the presentation): everyone; nobody can register or take part yet.
+ * - 'open', then 'paused' or 'closed': everyone.
+ * - 'draft', 'archived', or the check itself failing: nobody.
  *
- * `yourDayAccess` is cached per request, so the layout and the page share one check (one or two document reads).
- * Route handlers use `accessForCookie` with the request's cookie.
+ * `yourDayAccess` is cached per request, so the layout and the page share one check (one document read).
  */
 import { cache } from 'react';
-import { cookies } from 'next/headers';
 import { adminDb } from '../../firebase/adminApp';
 import { eventsEnabled } from '../../api/services/environmentGuard';
 import { loadEvent } from '../../api/services/events/eventStore';
-import { presentationAccess, isPublicStatus, PRESENTATION_COOKIE } from '../../api/services/events/eventPresentation';
+import { presentationAccess, isPublicStatus } from '../../api/services/events/eventPresentation';
 import { YOURDAY } from '../../utils/events/yourday';
 
 const NONE = Object.freeze({ allowed: false, private: true, presentation: false, status: null });
 
-export async function accessForCookie(cookieToken) {
+/** The access decision now (route handlers, which are outside the /yourday layout). */
+export async function yourDayAccessNow() {
   if (!eventsEnabled()) return NONE;
   try {
     const config = await loadEvent(adminDb, YOURDAY.id);
-    const access = await presentationAccess(adminDb, { eventId: YOURDAY.id, status: config.status, cookieToken: cookieToken || null });
-    return { ...access, status: config.status };
+    return { ...presentationAccess(config.status), status: config.status };
   } catch (e) {
     console.error('Your Day access check failed:', e?.message);
     return NONE;
   }
 }
 
-export const yourDayAccess = cache(async () => {
-  if (!eventsEnabled()) return NONE;
-  let token = null;
-  try { token = (await cookies()).get(PRESENTATION_COOKIE)?.value || null; } catch { token = null; }
-  return accessForCookie(token);
-});
+export const yourDayAccess = cache(yourDayAccessNow);
 
 /**
  * For the signed-in Your Day dashboards (/dashboard/yourday, /dashboard/yourday/leadership): they exist only once the
- * event is public. While it is a private presentation nobody can take part, so the pages are a 404 for everyone (the
- * leadership demonstration with synthetic data is /yourday/demo/leadership).
+ * event is public. During the presentation nobody can take part, so the pages are a 404 for everyone (the leadership
+ * demonstration with synthetic data is /yourday/demo/leadership).
  */
 export const yourDayDashboardsOpen = cache(async () => {
   if (!eventsEnabled()) return false;

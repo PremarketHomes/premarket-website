@@ -9,11 +9,11 @@ import { CLOSED_SUBMISSION_STATUSES } from '../../../../../utils/events/submissi
 // Typed to confirm the official public launch (leaving the private presentation). The server also requires it.
 export const PUBLIC_LAUNCH_PHRASE = 'OPEN YOUR DAY';
 const PRIVATE = ['draft', 'preview'];
-const STATUS_LABEL = { draft: 'Draft (hidden)', preview: 'Presentation (private)', open: 'Open', paused: 'Paused', closed: 'Closed', archived: 'Archived' };
+const STATUS_LABEL = { draft: 'Draft (hidden)', preview: 'Presentation', open: 'Open', paused: 'Paused', closed: 'Closed', archived: 'Archived' };
 
 const STATUS_COPY = {
-  preview: { verb: 'Start private presentation', title: 'Start the private presentation?', message: 'The event page opens only for people you send a personal link to (Presentation tab). Nobody can register, activate a workspace or be invited as a leader, and no event email or founder alert is sent.', variant: 'primary', icon: Presentation },
-  draft: { verb: 'Hide (back to draft)', title: 'Hide the event?', message: 'The event page is hidden from everyone, including people with presentation links. Their links work again if you restart the private presentation.', variant: 'danger', icon: EyeOff },
+  preview: { verb: 'Show presentation', title: 'Show the presentation?', message: 'Anyone with the link (Presentation tab) can view the event page and the leadership demonstration, without signing in. Nobody can register, activate a workspace or be invited as a leader, and no event email or founder alert is sent.', variant: 'primary', icon: Presentation },
+  draft: { verb: 'Hide (back to draft)', title: 'Hide the event?', message: 'The event page becomes a 404 for everyone until you show the presentation again.', variant: 'danger', icon: EyeOff },
   launch: { verb: 'Open to the public', title: 'Open the event to the public?', message: 'This is the official launch. The event page becomes public, eligible agents can register and submit properties, and event emails and founder alerts that are switched on start sending. Only do this once Harcourts has approved the partnership and final activation approval has been given.', variant: 'danger', icon: Play },
   open: { verb: 'Open', title: 'Open the event?', message: 'Approved agents will be able to submit properties. Premarket reviews each one, reserves a sponsored place for it and creates its campaign, up to the "available now" limit.', variant: 'primary', icon: Play },
   paused: { verb: 'Pause', title: 'Pause the event?', message: 'No new places are reserved and no sponsored campaigns are created while paused. Existing reservations and campaigns are not affected.', variant: 'primary', icon: Pause },
@@ -54,7 +54,7 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
   const isPrivate = PRIVATE.includes(status);
   const ask = (to) => { setPhrase(''); setConfirming(to); };
   const target = (to) => (to === 'launch' ? 'open' : to);
-  const done = (to) => ({ launch: 'Event opened to the public.', open: 'Event opened.', preview: 'Private presentation started.', draft: 'Event hidden.' }[to] || `Event ${to}.`);
+  const done = (to) => ({ launch: 'Event opened to the public.', open: 'Event opened.', preview: 'Presentation showing.', draft: 'Event hidden.' }[to] || `Event ${to}.`);
   const cap = counters.cap || 0;
   const usedPct = cap > 0 ? Math.min(100, ((counters.redeemed || 0) / cap) * 100) : 0;
   const reservedPct = cap > 0 ? Math.min(100 - usedPct, ((counters.reserved || 0) / cap) * 100) : 0;
@@ -92,7 +92,7 @@ export default function OverviewTab({ api, summary, onChanged, goTo }) {
           <p className="basis-full text-xs text-slate-500" data-testid="status-private-note">
             {status === 'draft'
               ? 'Hidden: nobody can see the event page.'
-              : 'Private presentation: the event page opens only through personal links (Presentation tab). Registration, activation, leadership invitations, event emails and founder alerts stay off until the event is opened to the public.'}
+              : 'Presentation: anyone with the link can view the event page and the leadership demonstration (Presentation tab). Registration, activation, leadership invitations, event emails and founder alerts stay off until the event is opened to the public.'}
           </p>
         )}
       </section>
