@@ -40,8 +40,9 @@ project; nothing touches production.
    leadership dashboard returns to `/yourday`; signing out of the standard Premarket dashboard still goes home.
 7. **Submit Property** (the agent): log in as *Sarah Demo (AU)* → `/dashboard/yourday`. There is no campaign to
    build: the agent pastes the link to their online listing, ticks that they're the listing agent, and submits. Try
-   one of the fixture links in the logins file (synthetic listing pages; e.g. `…/au/yd-demo-1003`): it is imported in
-   about a second and shows "Under review". Sarah's list already has one property at each stage: under review,
+   the complete AU fixture link in the logins file (a synthetic listing page, `…/au/yd-demo-1005`): it is imported in a
+   few seconds and shows "Under review"; then approve it as the admin (step 7a) and it becomes "Campaign ready". The
+   logins file lists the other fixtures and what each one demonstrates (partial, no photos, no listing data). Sarah's list already has one property at each stage: under review,
    additional information required (reply to Premarket from the card), awaiting sponsorship approval, campaign ready
    (with its Email and SMS links, QR code and copy-ready CRM wording), and one being prepared by Premarket (a website
    we don't import from). An agent can submit several properties. *Tama Demo (NZ)* shows an imported NZ listing and a
